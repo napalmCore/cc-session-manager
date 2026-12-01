@@ -1,17 +1,35 @@
 import { waitingLabel } from "./waiting.js";
 import type { SessionView, Snapshot } from "./protocol.js";
 import { groupSessions } from "./session-groups.js";
+import { sessionName } from "./session-name.js";
 
 /** The label used when a session needs the user but doesn't say why. */
 export const GENERIC_REASON = "needs input";
 /** Failed polls in a row, after a success, before the tool says it can't read sessions. */
 export const READ_FAILURES_BEFORE_ALERT = 3;
 
+/** `name` is the session's title or listed name, when it has one (0033). */
 export type NotifyEvent =
-  | { kind: "needs-you"; keys: string[]; folder: string; reason: string }
-  | { kind: "finished"; keys: string[]; folder: string }
-  | { kind: "failed"; keys: string[]; folder: string }
+  | {
+      kind: "needs-you";
+      keys: string[];
+      folder: string;
+      name?: string;
+      reason: string;
+    }
+  | { kind: "finished"; keys: string[]; folder: string; name?: string }
+  | { kind: "failed"; keys: string[]; folder: string; name?: string }
   | { kind: "read-failure" };
+
+/** The session and folder a notification names, as `keys`, `folder`, and maybe `name`. */
+function about(session: SessionView, keys: string[]) {
+  const name = sessionName(session);
+  return {
+    keys,
+    folder: folderName(session.cwd),
+    ...(name === undefined ? {} : { name }),
+  };
+}
 
 export interface NotifyState {
   /** The last successful snapshot. Events compare against it, across reconnects. */
@@ -106,12 +124,7 @@ export function nextEvents(
       earlier === undefined ||
       (earlier !== reason && reason !== GENERIC_REASON)
     ) {
-      events.push({
-        kind: "needs-you",
-        keys,
-        folder: folderName(session.cwd),
-        reason,
-      });
+      events.push({ kind: "needs-you", ...about(session, keys), reason });
     }
   }
 
@@ -127,7 +140,7 @@ export function nextEvents(
     const earlier = lookup(states, keys);
     if (earlier === undefined || isOwnAction(session, own)) continue;
     if (session.state === "failed" && earlier !== "failed") {
-      events.push({ kind: "failed", keys, folder: folderName(session.cwd) });
+      events.push({ kind: "failed", ...about(session, keys) });
     } else if (
       session.kind === "background" &&
       session.state !== undefined &&
@@ -136,7 +149,7 @@ export function nextEvents(
       !FINISHED.has(earlier) &&
       earlier !== "failed"
     ) {
-      events.push({ kind: "finished", keys, folder: folderName(session.cwd) });
+      events.push({ kind: "finished", ...about(session, keys) });
     }
   }
   return { state: next, events };
@@ -150,14 +163,21 @@ export interface NotificationContent {
   keys: string[];
 }
 
+/** "Title (folder)" when the session has a name, or else just the folder. */
+function place(event: { folder: string; name?: string }): string {
+  return event.name === undefined
+    ? event.folder
+    : `${event.name} (${event.folder})`;
+}
+
 function describe(event: NotifyEvent): string {
   switch (event.kind) {
     case "needs-you":
-      return `${event.folder}: ${waitingLabel(event.reason)}`;
+      return `${place(event)}: ${waitingLabel(event.reason)}`;
     case "finished":
-      return `${event.folder}: finished`;
+      return `${place(event)}: finished`;
     case "failed":
-      return `${event.folder}: failed`;
+      return `${place(event)}: failed`;
     case "read-failure":
       return "The tool can't read sessions.";
   }

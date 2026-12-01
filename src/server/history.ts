@@ -4,6 +4,7 @@ import type { SessionUsage, SessionView } from "../shared/protocol.js";
 import {
   claudeProjectsDirectory,
   isValidSessionId,
+  readTitle,
   TAIL_BYTES,
   type EnrichResult,
 } from "./transcripts.js";
@@ -19,11 +20,13 @@ export const SHORT_TAIL_BYTES = 16 * 1024;
 /** How long the list of transcript files is reused before it's read again. */
 const LIST_CACHE_MS = 5_000;
 
-/** One past session in History, with no name and no message text (FR-35, C-7, C-12). */
+/** One past session in History, with no message text, and no name stored (FR-35, C-7, C-12). */
 export interface HistoryEntry {
   sessionId: string;
   /** The session's folder, from its transcript; kept in memory only, never stored. */
   folder: string | null;
+  /** The session's title, from its transcript's end; kept in memory only (0033). */
+  title?: string;
   startedAt: number | null;
   lastActivityAt: number | null;
   gitBranch?: string;
@@ -60,6 +63,7 @@ interface Known {
   folder: string | null;
   firstTimestamp: number | null;
   lastTimestamp: number | null;
+  title: string | undefined;
 }
 
 /** A transcript with messages, ready to sort and page. */
@@ -279,11 +283,16 @@ export function createHistory(options: HistoryOptions) {
             (entry.size > SHORT_TAIL_BYTES
               ? await readLastTimestamp(entry.file, entry.size)
               : null));
+      const title =
+        head.firstTimestamp === null
+          ? undefined
+          : await readTitle(entry.file, entry.size);
       const fresh = {
         size: entry.size,
         mtimeMs: entry.mtimeMs,
         ...head,
         lastTimestamp,
+        title,
       };
       known.set(entry.file, fresh);
       return fresh;
@@ -316,6 +325,7 @@ export function createHistory(options: HistoryOptions) {
     return {
       sessionId: file.sessionId,
       folder: file.known.folder,
+      ...(file.known.title === undefined ? {} : { title: file.known.title }),
       startedAt: startTime(
         file.known.firstTimestamp,
         file.birthtimeMs,
@@ -393,6 +403,7 @@ export function createHistory(options: HistoryOptions) {
             if (session.gitBranch !== undefined)
               entry.gitBranch = session.gitBranch;
             if (session.model !== undefined) entry.model = session.model;
+            if (session.title !== undefined) entry.title = session.title;
             if (session.usage !== undefined) entry.usage = session.usage;
           });
         } catch {
@@ -419,6 +430,7 @@ export function createHistory(options: HistoryOptions) {
         string,
         {
           folder: string | null;
+          title?: string;
           lastActivityAt: number | null;
           inList: boolean;
           folderUsable?: boolean;
@@ -436,6 +448,7 @@ export function createHistory(options: HistoryOptions) {
           string,
           {
             folder: string | null;
+            title?: string;
             lastActivityAt: number | null;
             inList: boolean;
             folderUsable?: boolean;
@@ -448,6 +461,7 @@ export function createHistory(options: HistoryOptions) {
           const usable = await usableFolder(info.folder);
           found.set(file.sessionId, {
             folder: info.folder,
+            ...(info.title === undefined ? {} : { title: info.title }),
             lastActivityAt: info.lastTimestamp ?? Math.round(file.mtimeMs),
             inList: listedIds.has(file.sessionId),
             ...(usable === undefined ? {} : { folderUsable: usable }),

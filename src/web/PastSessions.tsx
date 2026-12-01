@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Input, Label, SearchField } from "react-aria-components";
 import { formatDuration } from "../shared/format.js";
 import type { ActionReply } from "../shared/session-actions.js";
+import { folderName } from "../shared/notifications.js";
 import { sessionUsageLines } from "../shared/usage-summary.js";
 import cssClasses from "./App.module.css";
 import {
@@ -51,8 +52,13 @@ export function pastLabel(
   folder: string | null,
   startedAt: number | null,
   sessionId: string,
+  title?: string,
 ): string {
-  const place = folder ?? `session ${sessionId.slice(0, 8)}`;
+  // A title names the session, and the folder's own name says where (0033).
+  const place =
+    title !== undefined
+      ? `"${title}" in ${folder === null ? "an unknown folder" : folderName(folder)}`
+      : (folder ?? `session ${sessionId.slice(0, 8)}`);
   return startedAt === null
     ? place
     : `${place}, started ${formatTime(startedAt)}`;
@@ -239,6 +245,7 @@ export function HistoryView(props: PastActionProps & { now: number }) {
               entry.folder,
               entry.startedAt,
               entry.sessionId,
+              entry.title,
             );
             const items = [
               entry.folder ?? "Folder unknown",
@@ -260,9 +267,10 @@ export function HistoryView(props: PastActionProps & { now: number }) {
               >
                 <div className={styles.summary}>
                   <span className={styles.name}>
-                    {entry.startedAt === null
-                      ? `Session ${entry.sessionId.slice(0, 8)}`
-                      : `Session started ${formatTime(entry.startedAt)}`}
+                    {entry.title ??
+                      (entry.startedAt === null
+                        ? `Session ${entry.sessionId.slice(0, 8)}`
+                        : `Session started ${formatTime(entry.startedAt)}`)}
                   </span>
                 </div>
                 <ul className={styles.details}>
@@ -515,7 +523,7 @@ function SearchHitRow({
   now: number;
   props: PastActionProps;
 }) {
-  const label = pastLabel(hit.folder, null, hit.sessionId);
+  const label = pastLabel(hit.folder, null, hit.sessionId, hit.title);
   const items = [
     hit.count === 1 ? "1 match" : `${String(hit.count)} matches`,
     hit.folder ?? "Folder unknown",

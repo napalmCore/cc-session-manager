@@ -29,6 +29,8 @@ export interface SearchHit {
   snippets: string[];
   /** From History, for the sessions with snippets: where and when, and whether it's listed. */
   folder?: string | null;
+  /** The session's title, from History (0033). */
+  title?: string;
   lastActivityAt?: number | null;
   inList?: boolean;
   folderUsable?: boolean;
@@ -37,6 +39,7 @@ export interface SearchHit {
 /** What History knows about a session, shown beside its matches. */
 export interface SearchDetails {
   folder: string | null;
+  title?: string;
   lastActivityAt: number | null;
   inList: boolean;
   folderUsable?: boolean;
@@ -383,6 +386,7 @@ export function createSearch(options: SearchOptions) {
           const found = details.get(hit.sessionId);
           if (found === undefined) continue;
           hit.folder = found.folder;
+          if (found.title !== undefined) hit.title = found.title;
           hit.lastActivityAt = found.lastActivityAt;
           hit.inList = found.inList;
           if (found.folderUsable !== undefined)

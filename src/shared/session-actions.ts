@@ -1,5 +1,6 @@
 import { canSendTo } from "./send.js";
 import { folderName, sessionKeys } from "./notifications.js";
+import { sessionName } from "./session-name.js";
 import type { LeftoverOffer, SessionView, Snapshot } from "./protocol.js";
 
 export type SessionAction =
@@ -135,9 +136,8 @@ export function sessionLabel(
   formatTime: (time: number) => string,
 ): string {
   const folder = folderName(session.cwd);
-  if (session.name !== undefined && session.name !== "") {
-    return `"${session.name}" in ${folder}`;
-  }
+  const name = sessionName(session);
+  if (name !== undefined) return `"${name}" in ${folder}`;
   const kind =
     session.kind === "background" || session.kind === "interactive"
       ? `${session.kind} session`

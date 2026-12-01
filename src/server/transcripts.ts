@@ -9,6 +9,7 @@ import type {
   UsageCounts,
   UsageGroup,
 } from "../shared/protocol.js";
+import { cleanTitle } from "./text-checks.js";
 
 /** The most bytes read across all transcripts in one poll (NFR-11). */
 export const READ_BUDGET_BYTES = 8 * 1024 * 1024;
@@ -41,6 +42,11 @@ const HEAD_BYTES = 64;
 /** Claude Haiku 5.5 prompts strictly over this many tokens cost more (FR-24). */
 export const LONG_CONTEXT_TOKENS = 100_000;
 
+/** The most transcripts `titles` reads in one call, so a restart's reads are spread out. */
+export const TITLE_READS_PER_CALL = 8;
+/** How long a session with no transcript waits before `titles` looks for it again. */
+const MISSING_RECHECK_MS = 60_000;
+
 /** Reader state for sessions not asked about for this long is dropped. */
 const FORGET_AFTER_MS = 10 * 60 * 1000;
 
@@ -55,8 +61,14 @@ const SUBAGENT_FILE = /^agent-[A-Za-z0-9_-]+\.jsonl$/;
 const count = z.number().int().nonnegative().catch(0);
 const text = z.string().optional().catch(undefined);
 
-/** The allow-list for transcripts: every other field in a line is discarded (C-4, C-12). */
+/**
+ * The allow-list for transcripts: every other field in a line is discarded (C-4, C-12). The two
+ * titles are the only text kept, and only from their own line types (0033).
+ */
 const lineSchema = z.object({
+  type: text,
+  customTitle: text,
+  aiTitle: text,
   gitBranch: text,
   timestamp: text,
   isSidechain: z.boolean().optional().catch(undefined),
@@ -97,6 +109,8 @@ export interface TranscriptMetadata {
   gitBranch?: string;
   model?: string;
   lastActivityAt?: number;
+  /** A title the user set, or else Claude Code's generated one (0033). */
+  title?: string;
 }
 
 export interface EnrichResult {
@@ -117,6 +131,10 @@ export interface TextState {
   branch?: string;
   model?: string;
   lastActivityAt?: number;
+  /** The newest title the user set, from a `custom-title` line (0033). */
+  customTitle?: string;
+  /** The newest title Claude Code generated, from an `ai-title` line (0033). */
+  aiTitle?: string;
   /** Usage per response ID, from the latest line for that ID, so repeats count once. */
   responses: Map<string, Response>;
   unnamed: number;
@@ -286,6 +304,77 @@ export function consumeLines(state: TextState, chunk: string): void {
     return value && !isPlaceholderModel(value) ? value : undefined;
   });
   if (model !== undefined) state.model = model;
+
+  noteTitles(state, lines);
+}
+
+/** The markers of the two title line types, as Claude Code writes them. */
+const CUSTOM_TITLE = '"type":"custom-title"';
+const AI_TITLE = '"type":"ai-title"';
+
+/** Keeps the newest of each title in `lines`, cleaned for showing (0033). */
+function noteTitles(
+  state: { customTitle?: string; aiTitle?: string },
+  lines: string[],
+): void {
+  const custom = newest(lines, CUSTOM_TITLE, (line) =>
+    line.type === "custom-title" ? cleanTitle(line.customTitle) : undefined,
+  );
+  if (custom !== undefined) state.customTitle = custom;
+  const ai = newest(lines, AI_TITLE, (line) =>
+    line.type === "ai-title" ? cleanTitle(line.aiTitle) : undefined,
+  );
+  if (ai !== undefined) state.aiTitle = ai;
+}
+
+/** A title the user set wins over a generated one (0033). */
+function titleOf(state: {
+  customTitle?: string | undefined;
+  aiTitle?: string | undefined;
+}): string | undefined {
+  return state.customTitle ?? state.aiTitle;
+}
+
+/** The first tail read for a title; the longer one is tried only if it isn't there. */
+export const SHORT_TITLE_TAIL_BYTES = 16 * 1024;
+
+/**
+ * The title from a transcript's end, reading its last 16 KB and then, unless a title the user set
+ * is there, its last 256 KB. Claude Code writes the title lines again as a session goes on, so
+ * the newest are near the end; a title the user set only further back than 256 KB is missed.
+ * Nothing else is kept (C-4, 0033).
+ */
+export async function readTitle(
+  file: string,
+  size: number,
+  read: (
+    file: string,
+    position: number,
+    length: number,
+  ) => Promise<Buffer> = readBytes,
+): Promise<string | undefined> {
+  for (const tail of [SHORT_TITLE_TAIL_BYTES, TAIL_BYTES]) {
+    const length = Math.min(size, tail);
+    const bytes = await read(file, size - length, length);
+    const lines = bytes
+      .toString("utf8")
+      .split("\n")
+      .map((line) => line.replace(/\r$/, ""));
+    // The first line is usually cut off, so it's left out.
+    if (length < size) lines.shift();
+    const found: { customTitle?: string; aiTitle?: string } = {};
+    noteTitles(found, lines);
+    // Only a title the user set settles it early: a generated one at the end mustn't hide
+    // an older one the user set further back (review of #116).
+    if (
+      found.customTitle !== undefined ||
+      length === size ||
+      tail === TAIL_BYTES
+    ) {
+      return titleOf(found);
+    }
+  }
+  return undefined;
 }
 
 export function metadataOf(state: TextState): TranscriptMetadata {
@@ -299,6 +388,8 @@ export function metadataOf(state: TextState): TranscriptMetadata {
   if (state.lastActivityAt !== undefined) {
     metadata.lastActivityAt = state.lastActivityAt;
   }
+  const title = titleOf(state);
+  if (title !== undefined) metadata.title = title;
   return metadata;
 }
 
@@ -587,6 +678,13 @@ export function createTranscriptReader(
     const metadata = { ...metadataOf(main.text), ...metadataOf(state) };
     // HEAD at the end means no branch now, so an older branch mustn't show instead.
     if (state.branch === "HEAD") delete metadata.gitBranch;
+    // Each title falls back on its own, so an older title the user set still wins (0033).
+    const title = titleOf({
+      customTitle: state.customTitle ?? main.text.customTitle,
+      aiTitle: state.aiTitle ?? main.text.aiTitle,
+    });
+    if (title === undefined) delete metadata.title;
+    else metadata.title = title;
     session.tail = { size: main.size, mtimeMs: main.mtimeMs, metadata };
     return { ...metadata };
   };
@@ -670,8 +768,88 @@ export function createTranscriptReader(
     }
   };
 
+  /**
+   * Titles found by `titles`, by session, read again only when the file changes. A session with
+   * no transcript is remembered as `file: null`, and looked for again after a minute.
+   */
+  type TitleEntry =
+    | { file: string; size: number; mtimeMs: number; title: string | undefined }
+    | { file: null; checkedAt: number };
+  let titleCache = new Map<string, TitleEntry>();
+
   return {
     internals,
+    /**
+     * The titles of sessions the reader doesn't otherwise read, such as finished sessions after
+     * a restart, from the end of each main transcript (0033). Sessions with no title, or no
+     * transcript, are left out. At most `TITLE_READS_PER_CALL` transcripts are read each call,
+     * so a restart with many finished sessions spreads the reads over a few polls (NFR-11).
+     * Only the sessions asked about this time stay cached.
+     */
+    async titles(sessionIds: string[]): Promise<Map<string, string>> {
+      const found = new Map<string, string>();
+      const next = new Map<string, TitleEntry>();
+      let reads = 0;
+      for (const sessionId of new Set(sessionIds)) {
+        if (!isValidSessionId(sessionId)) continue;
+        const cached = titleCache.get(sessionId);
+        try {
+          if (
+            cached?.file === null &&
+            now() - cached.checkedAt < MISSING_RECHECK_MS
+          ) {
+            next.set(sessionId, cached);
+            continue;
+          }
+          let file = cached?.file ?? null;
+          let stats = file === null ? null : await statFile(file);
+          if (!stats) {
+            file = await locate(sessionId);
+            stats = file === null ? null : await statFile(file);
+          }
+          if (file === null || !stats) {
+            next.set(sessionId, { file: null, checkedAt: now() });
+            continue;
+          }
+          let entry: TitleEntry;
+          if (
+            cached?.file === file &&
+            cached.size === stats.size &&
+            cached.mtimeMs === stats.mtimeMs
+          ) {
+            entry = cached;
+          } else if (reads < TITLE_READS_PER_CALL) {
+            reads += 1;
+            entry = {
+              file,
+              size: stats.size,
+              mtimeMs: stats.mtimeMs,
+              title: await readTitle(file, stats.size, internals.readBytes),
+            };
+          } else {
+            // Read on a later call; an older title stays shown meanwhile.
+            if (cached !== undefined) next.set(sessionId, cached);
+            if (
+              cached !== undefined &&
+              cached.file !== null &&
+              cached.title !== undefined
+            ) {
+              found.set(sessionId, cached.title);
+            }
+            continue;
+          }
+          next.set(sessionId, entry);
+          if (entry.file !== null && entry.title !== undefined) {
+            found.set(sessionId, entry.title);
+          }
+        } catch {
+          // A file that can't be read now is tried again next time.
+          if (cached !== undefined) next.set(sessionId, cached);
+        }
+      }
+      titleCache = next;
+      return found;
+    },
     /** Drops what's held for a session, once it's no longer read (FR-26). */
     forget(sessionId: string): void {
       sessions.delete(sessionId);

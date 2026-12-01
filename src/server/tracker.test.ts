@@ -570,3 +570,82 @@ describe("reading finished sessions (FR-26, BUG-27)", () => {
     expect(reader.forget).not.toHaveBeenCalled();
   });
 });
+
+describe("session titles (0033)", () => {
+  const saved: FinishedSession = {
+    ...toSessionView(interactive),
+    finished: true,
+    statusLabel: "finished",
+    finishedAt: 40_000,
+  };
+  const savedId = interactive.sessionId ?? "";
+
+  function withTitles(records: FinishedSession[], found: Map<string, string>) {
+    const store: SessionStore = {
+      load: () => ({ records, notice: null, needsRewrite: false }),
+      save: vi.fn(() => null),
+    };
+    const tracker = createSessionTracker({ store, now: () => 50_000 });
+    const reader = {
+      enrich: vi.fn((current: SessionView[]) =>
+        Promise.resolve({ sessions: current, warnings: [] }),
+      ),
+      forget: vi.fn(),
+      titles: vi.fn((ids: string[]) =>
+        Promise.resolve(
+          new Map([...found].filter(([key]) => ids.includes(key))),
+        ),
+      ),
+    };
+    const enrich = enrichWithFinished(tracker, reader);
+    return {
+      store,
+      reader,
+      poll: async () => tracker.update((await enrich([])).sessions),
+    };
+  }
+
+  it("finds the title of a session loaded from the store, without saving it", async () => {
+    const { poll, reader, store } = withTitles(
+      [saved],
+      new Map([[savedId, "Past work"]]),
+    );
+
+    const { sessions } = await poll();
+
+    expect(reader.titles).toHaveBeenCalledWith([savedId]);
+    expect(sessions[0]?.title).toBe("Past work");
+    expect(store.save).not.toHaveBeenCalled();
+  });
+
+  it("stops asking once a session has its title", async () => {
+    const { poll, reader } = withTitles(
+      [saved],
+      new Map([[savedId, "Past work"]]),
+    );
+    await poll();
+    await poll();
+    expect(reader.titles).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps showing a session whose title can't be found", async () => {
+    const { poll } = withTitles([saved], new Map());
+    const { sessions } = await poll();
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0]?.title).toBeUndefined();
+  });
+
+  it("keeps a session's title once it ends", () => {
+    const store: SessionStore = {
+      load: () => ({ records: [], notice: null, needsRewrite: false }),
+      save: vi.fn(() => null),
+    };
+    const tracker = createSessionTracker({ store, now: () => 50_000 });
+    tracker.update([{ ...toSessionView(interactive), title: "Shown" }]);
+
+    const { sessions } = tracker.update([]);
+
+    expect(sessions[0]?.finished).toBe(true);
+    expect(sessions[0]?.title).toBe("Shown");
+  });
+});

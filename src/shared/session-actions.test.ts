@@ -163,6 +163,18 @@ describe("sessionLabel (FR-19)", () => {
     );
   });
 
+  it("prefers the transcript's title to the listed name (0033)", () => {
+    expect(
+      sessionLabel(
+        { ...view({ name: "pnpm build" }), title: "Fix the build" },
+        time,
+      ),
+    ).toBe('"Fix the build" in alpha');
+    expect(sessionLabel({ ...view({}), title: "Fix the build" }, time)).toBe(
+      '"Fix the build" in alpha',
+    );
+  });
+
   it("names an unnamed session by folder, kind, and start time", () => {
     expect(
       sessionLabel(

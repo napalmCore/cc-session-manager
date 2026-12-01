@@ -59,6 +59,8 @@ export type SessionKind = "background" | "interactive";
 export interface HistoryEntryView {
   sessionId: string;
   folder: string | null;
+  /** The session's title, when its transcript has one (0033). */
+  title?: string;
   startedAt: number | null;
   lastActivityAt: number | null;
   gitBranch?: string;
@@ -88,6 +90,9 @@ export function readHistoryPage(data: unknown): HistoryPageView | null {
       {
         sessionId: entry.sessionId,
         folder: stringOrNull(entry.folder),
+        ...(typeof entry.title === "string" && entry.title !== ""
+          ? { title: entry.title }
+          : {}),
         startedAt: numberOrNull(entry.startedAt),
         lastActivityAt: numberOrNull(entry.lastActivityAt),
         ...(typeof entry.gitBranch === "string"
@@ -134,6 +139,8 @@ export interface SearchHitView {
   count: number;
   snippets: string[];
   folder: string | null;
+  /** The session's title, when its transcript has one (0033). */
+  title?: string;
   lastActivityAt: number | null;
   /** Unknown when History had no details for it. */
   inList: boolean | null;
@@ -173,6 +180,9 @@ export function readSearchStatus(data: unknown): SearchStatusView {
             )
           : [],
         folder: stringOrNull(hit.folder),
+        ...(typeof hit.title === "string" && hit.title !== ""
+          ? { title: hit.title }
+          : {}),
         lastActivityAt: numberOrNull(hit.lastActivityAt),
         inList: typeof hit.inList === "boolean" ? hit.inList : null,
         folderUsable: hit.folderUsable !== false,

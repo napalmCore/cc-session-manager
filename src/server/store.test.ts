@@ -89,6 +89,14 @@ describe("createFileStore", () => {
     expect(raw).not.toContain('"name"');
   });
 
+  it("never writes session titles, which summarize prompts (C-7, 0033)", () => {
+    createFileStore(dir).save([{ ...record, title: "my secret title" }]);
+
+    const raw = readFileSync(join(dir, "finished-sessions.json"), "utf8");
+    expect(raw).not.toContain("my secret title");
+    expect(raw).not.toContain('"title"');
+  });
+
   it("drops names already in an older file when loading", () => {
     writeFileSync(
       join(dir, "finished-sessions.json"),

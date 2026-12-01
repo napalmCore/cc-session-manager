@@ -1,6 +1,7 @@
 import {
   appendFileSync,
   mkdirSync,
+  statSync,
   mkdtempSync,
   rmSync,
   symlinkSync,
@@ -13,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionView, UsageGroup } from "../shared/protocol.js";
 import { groupSessions } from "../shared/session-groups.js";
 import { toSessionView } from "./rules.js";
+import { TITLE_MAX_CHARS } from "./text-checks.js";
 import {
   claudeProjectsDirectory,
   consumeLines,
@@ -22,6 +24,9 @@ import {
   isValidSessionId,
   metadataOf,
   READ_CHUNK_BYTES,
+  readTitle,
+  SHORT_TITLE_TAIL_BYTES,
+  TITLE_READS_PER_CALL,
   summarizeUsage,
   transcriptExists,
 } from "./transcripts.js";
@@ -209,6 +214,103 @@ describe("transcript metadata", () => {
 
   it("accepts Windows line endings", () => {
     expect(metadataOf(extract(`${assistant}\r\n`)).gitBranch).toBe("main");
+  });
+});
+
+const aiTitle = (title: unknown) =>
+  JSON.stringify({ type: "ai-title", aiTitle: title, sessionId: ID });
+const customTitle = (title: unknown) =>
+  JSON.stringify({ type: "custom-title", customTitle: title, sessionId: ID });
+
+describe("session titles (0033)", () => {
+  it("keeps the newest generated title", () => {
+    const text = [aiTitle("First"), assistant, aiTitle("Second")].join("\n");
+    expect(metadataOf(extract(`${text}\n`)).title).toBe("Second");
+  });
+
+  it("prefers a title the user set, even an older one", () => {
+    const text = [customTitle("Mine"), aiTitle("Generated")].join("\n");
+    expect(metadataOf(extract(`${text}\n`)).title).toBe("Mine");
+  });
+
+  it("keeps titles across chunks", () => {
+    const state = createTextState();
+    consumeLines(state, customTitle("Mine"));
+    consumeLines(state, aiTitle("Later"));
+    expect(metadataOf(state).title).toBe("Mine");
+  });
+
+  it("has no title when the transcript has none", () => {
+    expect(metadataOf(extract(`${assistant}\n`)).title).toBeUndefined();
+  });
+
+  it("reads titles only from their own line types", () => {
+    const fake = JSON.stringify({
+      type: "user",
+      aiTitle: "not a title",
+      customTitle: "nor this",
+      message: { content: '"type":"ai-title"' },
+    });
+    expect(metadataOf(extract(`${fake}\n`)).title).toBeUndefined();
+  });
+
+  it("skips empty and wrongly typed titles", () => {
+    const text = [aiTitle("Good"), aiTitle("   "), aiTitle(42)].join("\n");
+    expect(metadataOf(extract(`${text}\n`)).title).toBe("Good");
+  });
+
+  it("removes control and direction characters, and joins lines", () => {
+    const text = aiTitle("Fix‮ login\nflow\u0007 now");
+    expect(metadataOf(extract(`${text}\n`)).title).toBe("Fix login flow now");
+  });
+
+  it(`cuts a title to ${String(TITLE_MAX_CHARS)} characters`, () => {
+    const title = metadataOf(extract(`${aiTitle("a".repeat(500))}\n`)).title;
+    expect([...(title ?? "")]).toHaveLength(TITLE_MAX_CHARS);
+    expect(title?.endsWith("…")).toBe(true);
+  });
+
+  it("keeps no other text from title lines", () => {
+    const line = JSON.stringify({
+      type: "ai-title",
+      aiTitle: "Shown",
+      extra: "private text",
+    });
+    expect(JSON.stringify(metadataOf(extract(`${line}\n`)))).not.toContain(
+      "private text",
+    );
+  });
+});
+
+describe("readTitle", () => {
+  it("finds the newest title at the end of a file", async () => {
+    const file = writeTranscript(
+      `${aiTitle("Old")}\n${assistant}\n${aiTitle("New")}\n`,
+    );
+    expect(await readTitle(file, statSync(file).size)).toBe("New");
+  });
+
+  it("looks further back when the last 16 KB has no title", async () => {
+    const filler = `${assistant}\n`.repeat(
+      Math.ceil((SHORT_TITLE_TAIL_BYTES * 2) / assistant.length),
+    );
+    const file = writeTranscript(`${customTitle("Mine")}\n${filler}`);
+    expect(await readTitle(file, statSync(file).size)).toBe("Mine");
+  });
+
+  it("finds a title the user set further back than a generated one in the last 16 KB (review of #116)", async () => {
+    const filler = `${assistant}\n`.repeat(
+      Math.ceil((SHORT_TITLE_TAIL_BYTES * 2) / assistant.length),
+    );
+    const file = writeTranscript(
+      `${customTitle("Mine")}\n${filler}${aiTitle("Generated")}\n`,
+    );
+    expect(await readTitle(file, statSync(file).size)).toBe("Mine");
+  });
+
+  it("is undefined when there's no title", async () => {
+    const file = writeTranscript(`${assistant}\n`);
+    expect(await readTitle(file, statSync(file).size)).toBeUndefined();
   });
 });
 
@@ -418,6 +520,79 @@ describe("createTranscriptReader", () => {
     expect(sessions[0]?.usage?.counting).toBe(false);
     expect(only(sessions[0]?.usage?.groups).output).toBe(20);
     expect(JSON.stringify(sessions)).not.toContain("private text");
+  });
+
+  it("adds the session's title (0033)", async () => {
+    writeTranscript(`${aiTitle("Generated")}\n${reply()}\n`);
+    const reader = createTranscriptReader(root);
+
+    const { sessions } = await reader.enrich([view(ID)]);
+
+    expect(sessions[0]?.title).toBe("Generated");
+  });
+
+  it("keeps a title the user set from the part read so far, over a newer generated one at the end", async () => {
+    writeTranscript(
+      `${customTitle("Mine")}\n${"x".repeat(5000)}\n${aiTitle("Generated")}\n${reply()}\n`,
+    );
+    const reader = createTranscriptReader(root, { budgetBytes: 1000 });
+
+    const { sessions } = await reader.enrich([view(ID)]);
+
+    expect(sessions[0]?.usage?.counting).toBe(true);
+    expect(sessions[0]?.title).toBe("Mine");
+  });
+
+  it("finds titles for sessions it doesn't read, and caches them", async () => {
+    const file = writeTranscript(`${aiTitle("Past")}\n${reply()}\n`);
+    const reader = createTranscriptReader(root);
+    const spy = vi.spyOn(reader.internals, "readBytes");
+
+    expect(await reader.titles([ID, "not-an-id"])).toEqual(
+      new Map([[ID, "Past"]]),
+    );
+    const reads = spy.mock.calls.length;
+    expect(reads).toBeGreaterThan(0);
+    expect(await reader.titles([ID])).toEqual(new Map([[ID, "Past"]]));
+    expect(spy.mock.calls.length).toBe(reads);
+
+    appendFileSync(file, `${aiTitle("Renamed")}\n`);
+    utimesSync(file, new Date(), new Date(Date.now() + 5000));
+    expect(await reader.titles([ID])).toEqual(new Map([[ID, "Renamed"]]));
+  });
+
+  it("waits a minute before looking again for a session with no transcript", async () => {
+    let time = 1_000_000;
+    const reader = createTranscriptReader(root, { now: () => time });
+    const missing = "22222222-2222-4222-8222-222222222222";
+    expect(await reader.titles([missing])).toEqual(new Map());
+
+    writeTranscript(`${aiTitle("Found")}\n`, missing);
+    expect(await reader.titles([missing])).toEqual(new Map());
+    time += 60_000;
+    expect(await reader.titles([missing])).toEqual(
+      new Map([[missing, "Found"]]),
+    );
+  });
+
+  it(`reads at most ${String(TITLE_READS_PER_CALL)} transcripts a call, and the rest later`, async () => {
+    const ids = Array.from(
+      { length: TITLE_READS_PER_CALL + 2 },
+      (_, index) =>
+        `${String(index).padStart(8, "0")}-3333-4333-8333-333333333333`,
+    );
+    for (const id of ids) writeTranscript(`${aiTitle(id)}\n`, id);
+    const reader = createTranscriptReader(root);
+
+    expect((await reader.titles(ids)).size).toBe(TITLE_READS_PER_CALL);
+    expect((await reader.titles(ids)).size).toBe(ids.length);
+  });
+
+  it("leaves out sessions with no transcript or no title", async () => {
+    writeTranscript(`${reply()}\n`);
+    const reader = createTranscriptReader(root);
+    const missing = "22222222-2222-4222-8222-222222222222";
+    expect(await reader.titles([ID, missing])).toEqual(new Map());
   });
 
   it("prices usage on the server, and names models it can't price", async () => {

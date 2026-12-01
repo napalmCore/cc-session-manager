@@ -449,7 +449,7 @@ test.describe("desktop notifications", () => {
       seq,
     });
 
-  test("turns on from the button, then notifies with the folder and reason only", async ({
+  test("turns on from the button, then notifies with the name, folder, and reason (0033)", async ({
     page,
   }) => {
     await page.addInitScript(fakeNotifications("default"));
@@ -468,7 +468,7 @@ test.describe("desktop notifications", () => {
       .toEqual([
         {
           title: "Claude Code session",
-          body: "alpha: Waiting on a permission prompt",
+          body: "Secret task name (alpha): Waiting on a permission prompt",
           tag: "cc-session-manager-2",
         },
       ]);

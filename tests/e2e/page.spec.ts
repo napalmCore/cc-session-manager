@@ -87,6 +87,7 @@ function historyReply(page = 0, pages = 2): ActionResult {
         {
           sessionId: LISTED_PAST_ID,
           folder: "C:\\repos\\sample",
+          title: "Tidy the sample",
           startedAt: now - 3 * HOUR,
           lastActivityAt: now - 2 * HOUR,
           inList: true,
@@ -120,6 +121,7 @@ test.beforeEach(async () => {
           count: 2,
           snippets: ["…the needle in a <b>haystack</b>…", "another needle"],
           folder: "C:\\repos\\old",
+          title: "Thread the needle",
           lastActivityAt: Date.now() - 29 * HOUR,
           inList: false,
         },
@@ -351,7 +353,13 @@ test.describe("History (FR-35)", () => {
       page.getByRole("heading", { name: "History (52)" }),
     ).toBeVisible();
     const past = page.getByRole("group", { name: /C:\\repos\\old/ });
-    const listed = page.getByRole("group", { name: /C:\\repos\\sample/ });
+    // A session with a title is named by it, with its folder's own name (0033).
+    const listed = page.getByRole("group", {
+      name: /"Tidy the sample" in sample/,
+    });
+    await expect(
+      page.getByText("Tidy the sample", { exact: true }),
+    ).toBeVisible();
     await expect(past.getByRole("button")).toHaveText(["Resume", "Fork…"]);
     await expect(listed.getByRole("button")).toHaveText(["Fork…"]);
     await expect(
@@ -397,7 +405,10 @@ test.describe("Search (FR-36)", () => {
         .getByText("1 conversation matches."),
     ).toBeVisible();
     expect(searchQueries).toEqual(["needle"]);
-    const matches = page.getByRole("list", { name: /Matches in/ });
+    // A result is named by its session's title, not its folder (0033).
+    const matches = page.getByRole("list", {
+      name: /Matches in "Thread the needle" in old/,
+    });
     // Snippets are shown as text, never as markup.
     await expect(matches.getByRole("listitem")).toHaveText([
       "…the needle in a <b>haystack</b>…",
@@ -405,7 +416,9 @@ test.describe("Search (FR-36)", () => {
     ]);
     await expect(page.getByText("2 matches")).toBeVisible();
     await expect(
-      page.getByRole("group", { name: /C:\\repos\\old/ }).getByRole("button"),
+      page
+        .getByRole("group", { name: /"Thread the needle" in old/ })
+        .getByRole("button"),
     ).toHaveText(["Resume", "Fork…"]);
     await expect(page.locator("[data-announcer]")).toHaveText(
       "1 conversation matches.",
@@ -498,7 +511,7 @@ test.describe("races and edges (review of #64)", () => {
     ).toHaveCount(0);
     await expect(
       page
-        .getByRole("group", { name: /C:\\repos\\sample/ })
+        .getByRole("group", { name: /"Tidy the sample" in sample/ })
         .getByRole("button"),
     ).toHaveText(["Fork…"]);
   });

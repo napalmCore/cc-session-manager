@@ -6,6 +6,8 @@ SDLC records for cc-session-manager, a tool for managing and monitoring Claude C
 
 **Iteration 6, Phase 6: Release, done.** 0.1.0 to 0.5.0 are released ([0017](decisions/0017-first-release.md)), and the repository is public. Iteration 6 brought macOS and Linux: monitoring, notifications, usage, History, Search, Stop, Delete, Send, Open, Resume, New session, and Fork, with End, Force end, and leftover programs staying Windows-only for now, tested on CI only until a machine is available ([0030](decisions/0030-iteration-6-plan.md), [0031](decisions/0031-iteration-6-requirements.md), [0032](decisions/0032-iteration-6-design.md)). CI runs on Windows, macOS, and Linux. Testing closed on 2026-11-20, and 0.5.0 was released the same day.
 
+**Next: 0.6.0, session titles ([0033](decisions/0033-session-titles.md)).** Sessions are named by the title in their transcript, the one the user set or else Claude Code's generated one, everywhere, held in memory only (#95). Built; Testing and release to follow.
+
 ## How these docs work
 
 - Living documents describe what is true today. Git keeps their history.
@@ -13,12 +15,12 @@ SDLC records for cc-session-manager, a tool for managing and monitoring Claude C
 
 ## Living documents
 
-| Document                               | Status                                       |
-| -------------------------------------- | -------------------------------------------- |
-| [`requirements.md`](requirements.md)   | Signed off for iteration 6                   |
-| [`design.md`](design.md)               | Signed off for iteration 6                   |
-| [`test-plan.md`](test-plan.md)         | Exit criteria met for iterations 2 to 6      |
-| [`release-notes.md`](release-notes.md) | 0.5.0, 0.4.1, 0.4.0, 0.3.0, 0.2.0, and 0.1.0 |
+| Document                               | Status                                          |
+| -------------------------------------- | ----------------------------------------------- |
+| [`requirements.md`](requirements.md)   | Signed off for iteration 6; 0.6.0 added by 0033 |
+| [`design.md`](design.md)               | Signed off for iteration 6; 0.6.0 added by 0033 |
+| [`test-plan.md`](test-plan.md)         | Exit criteria met for iterations 2 to 6         |
+| [`release-notes.md`](release-notes.md) | 0.5.0, 0.4.1, 0.4.0, 0.3.0, 0.2.0, and 0.1.0    |
 
 ## Decision log
 
@@ -56,3 +58,4 @@ SDLC records for cc-session-manager, a tool for managing and monitoring Claude C
 | [0030](decisions/0030-iteration-6-plan.md)              | Close iteration 5, and iteration 6 scope            | Accepted                                  |
 | [0031](decisions/0031-iteration-6-requirements.md)      | Iteration 6 requirements choices                    | Accepted                                  |
 | [0032](decisions/0032-iteration-6-design.md)            | Iteration 6 design choices                          | Accepted                                  |
+| [0033](decisions/0033-session-titles.md)                | Session titles, for 0.6.0                           | Accepted                                  |

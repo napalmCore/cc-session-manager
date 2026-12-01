@@ -52,6 +52,11 @@ export interface SessionView extends Session {
   gitBranch?: string;
   model?: string;
   lastActivityAt?: number;
+  /**
+   * The session's title from its transcript: one the user set, or else Claude Code's generated
+   * one (FR-3, 0033). Held in memory only, never stored (C-7).
+   */
+  title?: string;
   usage?: SessionUsage;
   /** The first start time seen, which stays put when Claude Code's changes (BUG-23). */
   firstStartedAt?: number;
