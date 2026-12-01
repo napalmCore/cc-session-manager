@@ -979,12 +979,11 @@ Requirements: FR-47 and C-25, in the 0.6.0 section of [requirements.md](requirem
 
 Requirements: FR-48, FR-49, FR-50, and C-26, in the 0.7.0 section of [requirements.md](requirements.md). Decision: [0034](decisions/0034-installable-app.md).
 
-### Sign-in that lasts
+### Sign-in
 
-- **Store:** `sign-in.ts` holds a `SignInStore` with `current`, `expiresAt`, `renew`, and `rotate`. `fileSignIn` keeps `{version, secret, pageKey, renewedAt}` in `sign-in.json` in the data folder, written to a private temporary file (`wx`, mode 0600) and renamed, so a half-written file is never read. It's read with a strict schema; a damaged file, extra fields, an expired one, or one dated more than a minute ahead is replaced with a new one. `memorySignIn` keeps the old per-run behavior, and is the default when the server isn't given a store, as in tests.
-- **Server:** the cookie check and the page-key check read the store on each request, so a rotation takes effect at once. A used sign-in link calls `renew`, and the cookie gets `Max-Age` up to the sign-in's end. A sign-in that ends while the tool runs is replaced on its next use. The cookie's name still carries the port.
-- **Sign out everywhere:** `POST /api/sign-out` has the action routes' guards (cookie, `Host`, `Origin`, page key). It rotates the store, deletes the cookie, and closes every WebSocket with code 1008, so other pages stop getting updates at once. The page forgets its key and reloads, which shows the server's "Not signed in" text.
-- **CLI:** `--reset-sign-in` deletes the file before starting, and refuses if the lock shows a running tool, whose secret is also in memory. If the file can't be written, the store keeps the new secret in memory for the run and the terminal says the sign-in will end when the tool stops.
+- **Per run:** `sign-in.ts` holds the cookie secret and page key for the run, with `current` and `rotate`; nothing is saved (0034). The cookie check and the page-key check read it on each request, so a rotation takes effect at once. The cookie stays a session cookie, and its name still carries the port.
+- **Sign out everywhere:** `POST /api/sign-out` has the action routes' guards (cookie, `Host`, `Origin`, page key). It rotates the secret and key, deletes the cookie, and closes every WebSocket with code 1008. A page whose socket closes with 1008, or whose sign-out gets a 401, forgets its key and reloads, which shows the server's "Not signed in" text.
+- **Clearing the origin:** `/auth` sends `Clear-Site-Data: "storage"` with its redirect, which removes service workers and stored data another program on the port could have left. The page stores its key again from the fragment, and registers the real worker again.
 
 ### Installable
 
@@ -995,10 +994,11 @@ Requirements: FR-48, FR-49, FR-50, and C-26, in the 0.7.0 section of [requiremen
 ### Fixed port
 
 - `listen` tries only the given port, and turns `EADDRINUSE` into a `PortInUseError`. The CLI catches it and prints FR-50's message. Port 0, used by tests, still picks a free port.
-- The CLI parses options with `node:util`'s `parseArgs` in strict mode: `--port`, `--reset-sign-in`, and `--help`.
+- The CLI parses options with `node:util`'s `parseArgs` in strict mode: `--port` and `--help`.
+- A second start that gets no answer from a running dashboard removes its lock as before, but keeps a copy. If the port is then busy and that lock's process is alive on the same port, the lock is put back, and the message says the dashboard didn't answer.
 
 ### Testing approach
 
-- Unit tests: the store's lifetime, renewal, rotation, reset, damaged files, write failure, file mode, and no temporary files left; the server keeping a sign-in across a restart, ending it after 30 days, and signing out everywhere with its guards; the public files with and without a sign-in, and the `Host` check on them; a busy port refused.
-- Browser tests: the manifest and service worker registered, the offline page when the server stops with an axe scan, and Sign out everywhere's dialog, its Cancel, and signing out two tabs.
-- A live check (L42) of installing the app in Chrome or Edge on Windows, reopening it after the tool restarts, the offline page, and signing out.
+- Unit tests: Sign out everywhere, its guards, and closing open pages; `Clear-Site-Data` on sign-in and a session cookie; the public files with and without a sign-in, and the `Host` check on them; a busy port refused.
+- Browser tests: the manifest and service worker registered, the offline page when the server stops with an axe scan, Sign out everywhere's dialog, its Cancel, and signing out two tabs, and a worker planted by another program on the port cleared by the next sign-in.
+- A live check (L42) of installing the app in Chrome or Edge on Windows, the app signed in by the link the next start opens in the browser, the offline page, and signing out.

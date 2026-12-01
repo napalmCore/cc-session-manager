@@ -76,7 +76,6 @@ import {
   PRINTED_LINK_MS,
   startServer,
 } from "./server.js";
-import { fileSignIn, resetSignIn } from "./sign-in.js";
 import { checkPosixFolder, posixPlaces } from "./posix-folders.js";
 import { walkFromHere } from "./process-walk.js";
 import { createFileStore, dataDirectory, secureDataFolder } from "./store.js";
@@ -86,18 +85,16 @@ import { createTranscriptReader, transcriptExists } from "./transcripts.js";
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const USAGE = `Usage: cc-session-manager [--port <number>] [--reset-sign-in]
+const USAGE = `Usage: cc-session-manager [--port <number>]
 
-  --port <number>    Run the dashboard on this port instead of ${String(DEFAULT_PORT)}.
-  --reset-sign-in    Forget the saved sign-in, so every browser and installed app signs in again.`;
+  --port <number>    Run the dashboard on this port instead of ${String(DEFAULT_PORT)}.`;
 
-// Options (FR-48, FR-50). Anything else is refused, so a typo doesn't start the tool unnoticed.
+// Options (FR-50). Anything else is refused, so a typo doesn't start the tool unnoticed.
 let parsed;
 try {
   parsed = parseArgs({
     options: {
       port: { type: "string" },
-      "reset-sign-in": { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
     strict: true,
@@ -152,20 +149,6 @@ if (process.platform !== "win32") {
   }
 }
 
-// The running dashboard keeps its sign-in in memory too, so resetting it there needs the page's
-// Sign out everywhere instead (FR-48).
-if (parsed["reset-sign-in"] === true) {
-  const running = readLock(dataFolder);
-  if (running !== null && processAlive(running.pid)) {
-    console.error(
-      `cc-session-manager is running at http://127.0.0.1:${String(running.port)}. Use Sign out everywhere on its page, or stop it with Ctrl+C and run --reset-sign-in again.`,
-    );
-    process.exit(1);
-  }
-  resetSignIn(dataFolder);
-  console.log("The saved sign-in is forgotten.");
-}
-
 // A second start hands over to the running instance, so the port stays the same (U-15).
 // It tries twice, a second apart, so a lock that's still being written, or an instance that's
 // busy, isn't taken for a stale one.
@@ -210,6 +193,9 @@ const handOver = async (): Promise<boolean> => {
   return false;
 };
 if (await handOver()) process.exit(0);
+// Kept in case its program is a dashboard that was too busy to answer, so the port error below
+// can say so and put its lock back (review of #121).
+const unanswered = readLock(dataFolder);
 removeStaleLock(dataFolder);
 // No dashboard is running, so every earlier link is dead, and so are their redirect files.
 sweepRedirectFiles(dataFolder, Infinity);
@@ -279,10 +265,6 @@ try {
   server = await startServer({
     preferredPort: port,
     search,
-    // Kept in the data folder, so an installed app stays signed in across restarts (FR-48).
-    signIn: fileSignIn(dataFolder, (message) => {
-      console.log(message);
-    }),
     onAction: (request) =>
       actionsRef.current === undefined
         ? Promise.resolve({ outcome: "unavailable", message: "Not ready yet." })
@@ -302,6 +284,21 @@ try {
   });
 } catch (error) {
   if (!(error instanceof PortInUseError)) throw error;
+  if (
+    unanswered !== null &&
+    unanswered.port === port &&
+    processAlive(unanswered.pid)
+  ) {
+    try {
+      createLock(dataFolder, unanswered);
+    } catch {
+      // A later start finds no lock, and says the port is in use.
+    }
+    console.error(
+      `cc-session-manager seems to be running at http://127.0.0.1:${String(port)} but didn't answer. Wait a moment and start again, or stop it with Ctrl+C in its terminal.`,
+    );
+    process.exit(1);
+  }
   // The tool doesn't move to another port, since an installed app only knows one (FR-50).
   console.error(
     `Port ${String(port)} is in use by another program, so cc-session-manager can't start. Close that program, or start with --port <number>. An app installed from the dashboard only works on the port it was installed from.`,

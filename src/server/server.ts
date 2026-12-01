@@ -24,7 +24,7 @@ import type {
 import { handoverProof, proofMatches } from "./instance.js";
 import { type Identity, identitySchema, toIdentity } from "./protect.js";
 import type { Search } from "./search.js";
-import { memorySignIn, type SignInStore } from "./sign-in.js";
+import { createSignIn } from "./sign-in.js";
 
 const LOOPBACK = "127.0.0.1";
 /** The body limit for most actions, and the larger one for Start's prompt (NFR-14). */
@@ -133,8 +133,6 @@ export interface ServerOptions {
   onAction?: (request: ActionRequest) => Promise<ActionResult>;
   /** Search inside conversations (FR-36). */
   search?: Search;
-  /** Where the sign-in lives. Without it, the sign-in lasts only as long as this run (FR-48). */
-  signIn?: SignInStore;
   /** Lets a second start of the tool hand over to this one (U-15). */
   handover?: {
     secret: string;
@@ -203,7 +201,7 @@ export async function startServer(
     options.webDir ?? fileURLToPath(new URL("../web", import.meta.url));
   const assets = loadAssets(webDir);
   const now = options.now ?? Date.now;
-  const signIn = options.signIn ?? memorySignIn(now);
+  const signIn = createSignIn();
   // Browsers send cookies to every port on a host, so the cookie alone could reach another local
   // program. The page key travels only in the sign-in redirect's fragment, which browsers never
   // send to a server, and lives in the page's own storage, which is per port.
@@ -347,15 +345,16 @@ export async function startServer(
       return c.text("This sign-in link is invalid or was already used.", 403);
     }
     if (first) loginToken = null;
-    // Using a link proves the user is at the terminal, so the sign-in lasts a full period again.
-    signIn.renew();
     const { secret, pageKey } = signIn.current();
     setCookie(c, cookieName(), secret, {
       httpOnly: true,
       sameSite: "Strict",
       path: "/",
-      maxAge: Math.max(0, Math.floor((signIn.expiresAt() - now()) / 1000)),
     });
+    // Another program that held this port while the tool was stopped could have left a service
+    // worker or stored data on this origin. Clearing them here means the page that loads next is
+    // this server's own (0034). The page key is stored again from the redirect's fragment.
+    c.header("Clear-Site-Data", '"storage"');
     return c.redirect(`/#key=${pageKey}`, 303);
   });
 

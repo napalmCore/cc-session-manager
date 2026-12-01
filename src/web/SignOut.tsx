@@ -42,7 +42,8 @@ export function SignOut({
     setBusy(true);
     const reply = await postJson("/api/sign-out");
     setBusy(false);
-    if (reply?.status !== 200) {
+    // A 401 means this page was already signed out, so it does what a sign-out would.
+    if (reply?.status !== 200 && reply?.status !== 401) {
       setOpen(false);
       announce("Couldn't sign out. Try again.");
       return;

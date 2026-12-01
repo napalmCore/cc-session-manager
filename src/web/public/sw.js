@@ -1,5 +1,7 @@
 // The installed app's service worker (FR-49). It keeps only the offline page and its icon, never
 // session data, and it never answers a request the server can answer.
+// Change the version whenever offline.html, offline.css, or the icon changes, so installed apps
+// get the new files (review of #121).
 const CACHE = "ccsm-offline-v1";
 const OFFLINE = "/offline.html";
 const KEPT = [OFFLINE, "/offline.css", "/icon-192.png"];

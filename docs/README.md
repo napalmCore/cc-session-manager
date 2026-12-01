@@ -8,7 +8,7 @@ SDLC records for cc-session-manager, a tool for managing and monitoring Claude C
 
 **0.6.0, session titles ([0033](decisions/0033-session-titles.md)): Release, done.** Sessions are named by the title in their transcript, the one the user set or else Claude Code's generated one, everywhere, held in memory only (#95, #116). Testing closed on 2026-12-01, and 0.6.0 was released the same day. Iteration 7 isn't planned yet.
 
-**0.7.0, installable app ([0034](decisions/0034-installable-app.md)): Build.** The dashboard can be installed as a progressive web app, with a sign-in that lasts 30 days and a fixed port (#119). Starting with the computer is tracked in #120.
+**0.7.0, installable app ([0034](decisions/0034-installable-app.md)): Build.** The dashboard can be installed as a progressive web app, with a fixed port; the sign-in stays per run, after the security review (#119). Starting with the computer is tracked in #120.
 
 ## How these docs work
 

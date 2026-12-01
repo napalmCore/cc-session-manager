@@ -509,3 +509,80 @@ describe("installable app (FR-49)", () => {
     expect(policy).toContain("worker-src 'self'");
   });
 });
+
+describe("sign out everywhere (FR-48)", () => {
+  const signOut = (
+    cookie: string,
+    key: string,
+    origin = `http://127.0.0.1:${String(server.port)}`,
+  ): Promise<RawResponse> =>
+    new Promise((resolve, reject) => {
+      const req = http.request(
+        {
+          host: "127.0.0.1",
+          port: server.port,
+          path: "/api/sign-out",
+          method: "POST",
+          headers: { cookie, origin, "x-ccsm-key": key },
+        },
+        (res) => {
+          let body = "";
+          res.on("data", (chunk: Buffer) => {
+            body += chunk.toString();
+          });
+          res.on("end", () => {
+            resolve({
+              status: res.statusCode ?? 0,
+              headers: res.headers,
+              body,
+            });
+          });
+        },
+      );
+      req.on("error", reject);
+      req.end();
+    });
+
+  it("ends this run's cookie and page key, and closes open pages", async () => {
+    const cookie = await login();
+    const socket = new WebSocket(
+      `ws://127.0.0.1:${String(server.port)}/ws`,
+      protocols(pageKey),
+      {
+        headers: { cookie, origin: `http://127.0.0.1:${String(server.port)}` },
+      },
+    );
+    await new Promise((resolve) => socket.once("open", resolve));
+    const closed = new Promise<number>((resolve) =>
+      socket.once("close", resolve),
+    );
+    const response = await signOut(cookie, pageKey);
+    expect(response.status).toBe(200);
+    expect(response.headers["set-cookie"]?.[0]).toContain("Max-Age=0");
+    expect(await closed).toBe(1008);
+    expect((await request("/", { cookie })).status).toBe(401);
+  });
+
+  it("refuses without the page key or from another origin", async () => {
+    const cookie = await login();
+    expect((await signOut(cookie, "0".repeat(64))).status).toBe(403);
+    expect((await signOut(cookie, pageKey, "http://evil.example")).status).toBe(
+      403,
+    );
+    expect((await signOut("", pageKey)).status).toBe(401);
+    expect((await request("/", { cookie })).status).not.toBe(401);
+  });
+});
+
+describe("sign-in clears what another program left (0034)", () => {
+  it("asks the browser to clear this origin's storage and workers", async () => {
+    const response = await request(loginPath());
+    expect(response.status).toBe(303);
+    expect(response.headers["clear-site-data"]).toBe('"storage"');
+  });
+
+  it("gives a session cookie, not a lasting one", async () => {
+    const response = await request(loginPath());
+    expect(response.headers["set-cookie"]?.[0]).not.toMatch(/Max-Age|Expires/i);
+  });
+});

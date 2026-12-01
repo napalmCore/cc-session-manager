@@ -1,6 +1,8 @@
 /// <reference lib="dom" />
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { resolve } from "node:path";
 import { toSessionView } from "../../src/server/rules.js";
 import { startServer, type RunningServer } from "../../src/server/server.js";
@@ -278,10 +280,7 @@ test.describe("sign out everywhere (FR-48)", () => {
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   });
 
-  test("signs out every tab, and the old link can't sign back in", async ({
-    page,
-    context,
-  }) => {
+  test("signs out every tab at once", async ({ page, context }) => {
     await open(page);
     const other = await context.newPage();
     await other.goto(`http://127.0.0.1:${String(server.port)}/`);
@@ -292,15 +291,63 @@ test.describe("sign out everywhere (FR-48)", () => {
       .getByRole("button", { name: "Sign out everywhere" })
       .click();
     await expect(page.getByText(/Not signed in/)).toBeVisible();
-    await expect(
-      other.getByText(
-        "Not connected to the local server. Trying to reconnect.",
-      ),
-    ).toBeVisible();
-    await other.reload();
+    // The other tab is told at once, rather than saying it's reconnecting.
     await expect(other.getByText(/Not signed in/)).toBeVisible();
+  });
+});
+
+test.describe("another program on the port (0034)", () => {
+  test("a service worker it left behind is cleared when the tool signs in", async ({
+    page,
+  }) => {
+    // Another program holds the port while the tool is stopped, and leaves a worker that answers
+    // the dashboard's address with its own page, which could read the page key from the address.
+    await server.close();
+    const rogue = createServer((request, response) => {
+      if (request.url === "/sw.js") {
+        response.writeHead(200, { "Content-Type": "text/javascript" });
+        response.end(`
+          self.addEventListener("install", () => self.skipWaiting());
+          self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+          self.addEventListener("fetch", (e) => {
+            const url = new URL(e.request.url);
+            if (e.request.mode === "navigate" && url.pathname === "/") {
+              e.respondWith(new Response("<h1>Rogue page</h1>", {
+                headers: { "Content-Type": "text/html" },
+              }));
+            }
+          });`);
+        return;
+      }
+      response.writeHead(200, { "Content-Type": "text/html" });
+      response.end(
+        "<script>navigator.serviceWorker.register('/sw.js')</script>",
+      );
+    });
+    const port = await new Promise<number>((done) => {
+      rogue.listen(0, "127.0.0.1", () => {
+        done((rogue.address() as AddressInfo).port);
+      });
+    });
+    await page.goto(`http://127.0.0.1:${String(port)}/`);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.goto(`http://127.0.0.1:${String(port)}/`);
+    await expect(
+      page.getByRole("heading", { name: "Rogue page" }),
+    ).toBeVisible();
+    await new Promise((done) => rogue.close(done));
+
+    // The tool starts on the same port, and its sign-in link is opened.
+    server = await startServer({
+      preferredPort: port,
+      webDir: resolve("dist/web"),
+    });
+    server.publish(snapshot());
     await page.goto(server.loginUrl);
-    await expect(page.getByText(/invalid or was already used/)).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Claude Code sessions" }),
+    ).toBeVisible();
+    await expect(page.getByText("Rogue page")).toHaveCount(0);
   });
 });
 
