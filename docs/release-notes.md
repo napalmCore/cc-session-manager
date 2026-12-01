@@ -1,5 +1,42 @@
 # Release notes
 
+## 0.6.0
+
+The sixth release. Sessions are now named by their real titles, everywhere (issue #95, decision 0033). Get it from the GitHub release: clone the repository at the `v0.6.0` tag, then follow the README. It isn't published to npm.
+
+cc-session-manager is an independent tool. It isn't made, endorsed, or supported by Anthropic.
+
+**Upgrading from 0.5.0:** stop the old dashboard, with Ctrl+C in its terminal, then run `git fetch --tags`, check out `v0.6.0`, and run `pnpm install` and `pnpm build` again. Nothing else changes, and the saved list of finished sessions carries over.
+
+### What's changed
+
+- **Session titles:** a session is named by the title Claude Code keeps in its transcript: one you set by renaming it, or else the one Claude Code generated. Without either, it's named as before, by the name Claude Code lists, such as your first prompt, or by its folder (FR-47).
+- **Everywhere:** the title shows on the session's row in the main list, History, and Search, in the dialogs that name a session, in screen-reader announcements, and in desktop notifications, which now read "title (folder): reason".
+- **After a restart:** finished sessions get their titles back from their transcripts, rather than showing as unnamed. One whose transcript has gone still shows as unnamed.
+- Titles are shown as plain text, with control and direction characters removed, and at most 120 characters.
+
+### Privacy
+
+0.5.0's privacy and security notes still apply, with these changes:
+
+- The dashboard now reads each session's title from its transcript. A generated title summarizes your prompts. Titles are held in memory only, and never saved or logged (C-25, C-7); nothing else is read from those lines.
+- **Desktop notifications now show the session's title.** Your system may keep notifications in its notification center and show them on a locked screen. Leave notifications off, or turn off their previews in your system's settings, if that matters to you.
+
+### Known limits
+
+The known limits of 0.5.0 still apply. Also:
+
+- A title is only as good as Claude Code's. A new session shows its listed name until Claude Code generates a title.
+- A title you set is found after a restart, and in History and Search, only if it's in the last 256 KB of the transcript. Claude Code writes it again as the session goes on, so this matters only for a session renamed long ago and not used since.
+
+### Open bugs
+
+The same as 0.5.0: BUG-30 is Medium, and BUG-7, BUG-22, BUG-23's `claude -p` half, and BUG-39 are Low. None is new in this release.
+
+### Checked live
+
+On Windows, with Claude Code 2.1.333, the titles on real sessions in the main list, History, and Search matched their transcripts, and finished sessions got them back after a restart, with none saved (L41). macOS and Linux were tested on CI.
+
 ## 0.5.0
 
 The fifth release. It covers iteration 6, which brings the dashboard to macOS and Linux. Get it from the GitHub release: clone the repository at the `v0.5.0` tag, then follow the README. It isn't published to npm.
