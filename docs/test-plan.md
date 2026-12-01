@@ -261,7 +261,7 @@ The NFR-9 review, by an independent agent on `7fc421f`, found no Critical or Hig
 ## 0.7.0
 
 - **Status:** in progress. The installable app (#119, decision 0034).
-- **Exit criteria:** every check below done or recorded as not run, no Critical or High bug open, and an independent agent's security review of the sign-in change passed. The first review found a High (a saved sign-in taken by another user holding the port), fixed by keeping the sign-in per run (0034).
+- **Exit criteria:** every check below done or recorded as not run, no Critical or High bug open, and an independent agent's security review of the sign-in change passed. The first review found a High (a saved sign-in taken by another user holding the port), fixed by keeping the sign-in per run (0034). The second review passed, with M-1, a hostile service worker left by another user holding the port, accepted by the owner and recorded in 0034.
 
 ### Requirements coverage
 

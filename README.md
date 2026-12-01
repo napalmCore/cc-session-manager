@@ -30,6 +30,8 @@ The dashboard runs on port 4780. If another program uses that port, the tool say
 
 In Chrome or Edge, use the install button in the address bar, or the menu's **Install app**; in Safari on macOS, use **File > Add to Dock**. The app opens in its own window. It can't start the tool itself: if the tool isn't running, it says how to start it. Each start signs in for that run only: in Chrome and Edge, the link the tool opens in your browser signs the app in too, so you can close that tab. A Safari app keeps its own sign-in, so open the link in it. **Sign out everywhere** on the page signs out every tab and app until the next link.
 
+On a computer shared with other users, any of them can listen on the dashboard's port while the tool is stopped, and a page they serve there could stay in your browser and catch your next sign-in link. Start the tool with an unusual `--port` on such a computer, and if a sign-in link ever says it was already used when you didn't use it, clear the site's data for `127.0.0.1` in your browser's settings and start the tool again.
+
 To use Stop, Delete, End, and Send on every session, start it from a normal terminal, not from inside a Claude Code session. A session that starts the dashboard is protected from those actions.
 
 ## What it does

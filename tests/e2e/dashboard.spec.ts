@@ -299,11 +299,12 @@ test.describe("sign out everywhere (FR-48)", () => {
 });
 
 test.describe("another program on the port (0034)", () => {
-  test("a service worker it left behind is cleared when the tool signs in", async ({
+  test("a passive service worker it left behind is cleared when the tool signs in", async ({
     page,
   }) => {
     // Another program holds the port while the tool is stopped, and leaves a worker that answers
-    // the dashboard's address with its own page, which could read the page key from the address.
+    // the dashboard's address with its own page. This worker lets the sign-in link reach the
+    // server; one that answers the link itself can't be stopped by the server (0034, M-1).
     await server.close();
     const rogue = createServer((request, response) => {
       if (request.url === "/sw.js") {

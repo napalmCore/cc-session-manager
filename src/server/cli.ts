@@ -295,7 +295,7 @@ try {
       // A later start finds no lock, and says the port is in use.
     }
     console.error(
-      `cc-session-manager seems to be running at http://127.0.0.1:${String(port)} but didn't answer. Wait a moment and start again, or stop it with Ctrl+C in its terminal.`,
+      `cc-session-manager seems to be running at http://127.0.0.1:${String(port)} but didn't answer. Wait a moment and start again, or stop it with Ctrl+C in its terminal. If no dashboard of yours is running, delete ${lockPath(dataFolder)} and start again.`,
     );
     process.exit(1);
   }
