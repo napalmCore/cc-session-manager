@@ -13,7 +13,7 @@ cc-session-manager is an independent tool. It isn't made, endorsed, or supported
 - **Session titles:** a session is named by the title Claude Code keeps in its transcript: one you set by renaming it, or else the one Claude Code generated. Without either, it's named as before, by the name Claude Code lists, such as your first prompt, or by its folder (FR-47).
 - **Everywhere:** the title shows on the session's row in the main list, History, and Search, in the dialogs that name a session, in screen-reader announcements, and in desktop notifications, which now read "title (folder): reason".
 - **After a restart:** finished sessions get their titles back from their transcripts, rather than showing as unnamed. One whose transcript has gone still shows as unnamed.
-- Titles are shown as plain text, with control and direction characters removed, and at most 120 characters.
+- Titles are shown as plain text, with control and direction characters replaced by spaces, and at most 120 characters.
 
 ### Privacy
 

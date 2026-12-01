@@ -250,7 +250,7 @@ The NFR-9 review, by an independent agent on `7fc421f`, found no Critical or Hig
 | ID        | Automated                                                                                                                                                        | Live or manual check | Status  |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | ------- |
 | FR-47     | `transcripts` tests: order, cleaning, tail read, `titles` cache; `tracker`, `history`, `session-actions`, `announcements`, and `notifications` tests; `page` e2e | L41                  | Passing |
-| C-25, C-7 | `transcripts` tests: no other field from title lines, no title from other line types; `store` test: no title written                                             | Review               | Planned |
+| C-25, C-7 | `transcripts` tests: no other field from title lines, no title from other line types; `store` test: no title written                                             | Review               | Passing |
 
 ### Live checks
 
