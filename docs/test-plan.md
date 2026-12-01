@@ -241,21 +241,22 @@ The NFR-9 review, by an independent agent on `7fc421f`, found no Critical or Hig
 
 ## 0.6.0
 
-- **Status:** in progress. Decision 0033 covers session titles (#95), which are built and covered by unit and browser tests.
+- **Status:** exit criteria met on 2026-12-01, and Testing closed by the owner. Session titles (#95, decision 0033) are merged in #116, reviewed by an independent agent, whose High and two Mediums were fixed in the same pull request. The code tested is `f9f41e0`. No Critical or High bug is open.
+- **How:** a runner script used the built modules against the owner's real sessions on Windows, with Claude Code 2.1.333, read-only, with the store in a temporary folder, and printed only counts and session ID prefixes. A verifier agent audited it and ran its own check with its own whole-file oracle (decision 0011). Neither started the dashboard's command, opened a terminal, or touched a session.
 - **Exit criteria:** every check below done or recorded as not run, no Critical or High bug open, and an independent agent's review of the change, including C-25, passed.
 
 ### Requirements coverage
 
 | ID        | Automated                                                                                                                                                        | Live or manual check | Status  |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | ------- |
-| FR-47     | `transcripts` tests: order, cleaning, tail read, `titles` cache; `tracker`, `history`, `session-actions`, `announcements`, and `notifications` tests; `page` e2e | L41                  | Planned |
-| C-25, C-7 | `transcripts` tests: no other field from title lines, no title from other line types; `store` test: no title written                                             | Review               | Planned |
+| FR-47     | `transcripts` tests: order, cleaning, tail read, `titles` cache; `tracker`, `history`, `session-actions`, `announcements`, and `notifications` tests; `page` e2e | L41                  | Passing |
+| C-25, C-7 | `transcripts` tests: no other field from title lines, no title from other line types; `store` test: no title written                                             | Review               | Passing |
 
 ### Live checks
 
-| ID  | Check                                                | Expected                                                                                                                                  | Result  |
-| --- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| L41 | Titles on a real session, before and after a restart | The row, History, and Search show the title Claude Code generated, or the one set with a rename, and keep it after the dashboard restarts | Not run |
+| ID  | Check                                                | Expected                                                                                                                                  | Result                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| --- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| L41 | Titles on a real session, before and after a restart | The row, History, and Search show the title Claude Code generated, or the one set with a rename, and keep it after the dashboard restarts | Passed. The runner: 7 live sessions (3 titled, all matching), History's first 50 (43 titled), 10 search results, and 12 sessions after a restart, all matching, with no title in the store. The verifier repeated it and found its restart step went through the full reader, not `titles()`, so ran its own: 135 sessions in History and through `titles()`, 117 titled, 51 with a title the user set, 0 wrong; 20 sessions finished an hour before a restart titled through `titles()` only, 8 on the first poll and all 20 by the fourth; a title the user set winning over 9 newer generated ones; no title or name in the store. Not covered: a title the user set further back than 256 KB |
 
 ## Performance
 
