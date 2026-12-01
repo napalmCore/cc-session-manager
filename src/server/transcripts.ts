@@ -42,6 +42,11 @@ const HEAD_BYTES = 64;
 /** Claude Haiku 5.5 prompts strictly over this many tokens cost more (FR-24). */
 export const LONG_CONTEXT_TOKENS = 100_000;
 
+/** The most transcripts `titles` reads in one call, so a restart's reads are spread out. */
+export const TITLE_READS_PER_CALL = 8;
+/** How long a session with no transcript waits before `titles` looks for it again. */
+const MISSING_RECHECK_MS = 60_000;
+
 /** Reader state for sessions not asked about for this long is dropped. */
 const FORGET_AFTER_MS = 10 * 60 * 1000;
 
@@ -334,9 +339,10 @@ function titleOf(state: {
 export const SHORT_TITLE_TAIL_BYTES = 16 * 1024;
 
 /**
- * The title from a transcript's end, reading its last 16 KB and then, if no title is there, its
- * last 256 KB. Claude Code writes the title lines again as a session goes on, so the newest
- * ones are near the end. Nothing else is kept (C-4, 0033).
+ * The title from a transcript's end, reading its last 16 KB and then, unless a title the user set
+ * is there, its last 256 KB. Claude Code writes the title lines again as a session goes on, so
+ * the newest are near the end; a title the user set only further back than 256 KB is missed.
+ * Nothing else is kept (C-4, 0033).
  */
 export async function readTitle(
   file: string,
@@ -358,8 +364,15 @@ export async function readTitle(
     if (length < size) lines.shift();
     const found: { customTitle?: string; aiTitle?: string } = {};
     noteTitles(found, lines);
-    const title = titleOf(found);
-    if (title !== undefined || length === size) return title;
+    // Only a title the user set settles it early: a generated one at the end mustn't hide
+    // an older one the user set further back (review of #116).
+    if (
+      found.customTitle !== undefined ||
+      length === size ||
+      tail === TAIL_BYTES
+    ) {
+      return titleOf(found);
+    }
   }
   return undefined;
 }
@@ -755,55 +768,83 @@ export function createTranscriptReader(
     }
   };
 
-  /** Titles found by `titles`, by session, read again only when the file changes. */
-  let titleCache = new Map<
-    string,
-    { file: string; size: number; mtimeMs: number; title: string | undefined }
-  >();
+  /**
+   * Titles found by `titles`, by session, read again only when the file changes. A session with
+   * no transcript is remembered as `file: null`, and looked for again after a minute.
+   */
+  type TitleEntry =
+    | { file: string; size: number; mtimeMs: number; title: string | undefined }
+    | { file: null; checkedAt: number };
+  let titleCache = new Map<string, TitleEntry>();
 
   return {
     internals,
     /**
      * The titles of sessions the reader doesn't otherwise read, such as finished sessions after
      * a restart, from the end of each main transcript (0033). Sessions with no title, or no
-     * transcript, are left out. Only the sessions asked about this time stay cached.
+     * transcript, are left out. At most `TITLE_READS_PER_CALL` transcripts are read each call,
+     * so a restart with many finished sessions spreads the reads over a few polls (NFR-11).
+     * Only the sessions asked about this time stay cached.
      */
     async titles(sessionIds: string[]): Promise<Map<string, string>> {
       const found = new Map<string, string>();
-      const next = new Map<
-        string,
-        {
-          file: string;
-          size: number;
-          mtimeMs: number;
-          title: string | undefined;
-        }
-      >();
+      const next = new Map<string, TitleEntry>();
+      let reads = 0;
       for (const sessionId of new Set(sessionIds)) {
         if (!isValidSessionId(sessionId)) continue;
+        const cached = titleCache.get(sessionId);
         try {
-          const cached = titleCache.get(sessionId);
-          const file =
-            (cached && (await statFile(cached.file)) ? cached.file : null) ??
-            (await locate(sessionId));
-          if (file === null) continue;
-          const stats = await statFile(file);
-          if (!stats) continue;
-          const entry =
+          if (
+            cached?.file === null &&
+            now() - cached.checkedAt < MISSING_RECHECK_MS
+          ) {
+            next.set(sessionId, cached);
+            continue;
+          }
+          let file = cached?.file ?? null;
+          let stats = file === null ? null : await statFile(file);
+          if (!stats) {
+            file = await locate(sessionId);
+            stats = file === null ? null : await statFile(file);
+          }
+          if (file === null || !stats) {
+            next.set(sessionId, { file: null, checkedAt: now() });
+            continue;
+          }
+          let entry: TitleEntry;
+          if (
             cached?.file === file &&
             cached.size === stats.size &&
             cached.mtimeMs === stats.mtimeMs
-              ? cached
-              : {
-                  file,
-                  size: stats.size,
-                  mtimeMs: stats.mtimeMs,
-                  title: await readTitle(file, stats.size, internals.readBytes),
-                };
+          ) {
+            entry = cached;
+          } else if (reads < TITLE_READS_PER_CALL) {
+            reads += 1;
+            entry = {
+              file,
+              size: stats.size,
+              mtimeMs: stats.mtimeMs,
+              title: await readTitle(file, stats.size, internals.readBytes),
+            };
+          } else {
+            // Read on a later call; an older title stays shown meanwhile.
+            if (cached !== undefined) next.set(sessionId, cached);
+            if (
+              cached !== undefined &&
+              cached.file !== null &&
+              cached.title !== undefined
+            ) {
+              found.set(sessionId, cached.title);
+            }
+            continue;
+          }
           next.set(sessionId, entry);
-          if (entry.title !== undefined) found.set(sessionId, entry.title);
+          if (entry.file !== null && entry.title !== undefined) {
+            found.set(sessionId, entry.title);
+          }
         } catch {
           // A file that can't be read now is tried again next time.
+          if (cached !== undefined) next.set(sessionId, cached);
         }
       }
       titleCache = next;

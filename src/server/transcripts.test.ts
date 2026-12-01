@@ -26,6 +26,7 @@ import {
   READ_CHUNK_BYTES,
   readTitle,
   SHORT_TITLE_TAIL_BYTES,
+  TITLE_READS_PER_CALL,
   summarizeUsage,
   transcriptExists,
 } from "./transcripts.js";
@@ -297,6 +298,16 @@ describe("readTitle", () => {
     expect(await readTitle(file, statSync(file).size)).toBe("Mine");
   });
 
+  it("finds a title the user set further back than a generated one in the last 16 KB (review of #116)", async () => {
+    const filler = `${assistant}\n`.repeat(
+      Math.ceil((SHORT_TITLE_TAIL_BYTES * 2) / assistant.length),
+    );
+    const file = writeTranscript(
+      `${customTitle("Mine")}\n${filler}${aiTitle("Generated")}\n`,
+    );
+    expect(await readTitle(file, statSync(file).size)).toBe("Mine");
+  });
+
   it("is undefined when there's no title", async () => {
     const file = writeTranscript(`${assistant}\n`);
     expect(await readTitle(file, statSync(file).size)).toBeUndefined();
@@ -548,6 +559,33 @@ describe("createTranscriptReader", () => {
     appendFileSync(file, `${aiTitle("Renamed")}\n`);
     utimesSync(file, new Date(), new Date(Date.now() + 5000));
     expect(await reader.titles([ID])).toEqual(new Map([[ID, "Renamed"]]));
+  });
+
+  it("waits a minute before looking again for a session with no transcript", async () => {
+    let time = 1_000_000;
+    const reader = createTranscriptReader(root, { now: () => time });
+    const missing = "22222222-2222-4222-8222-222222222222";
+    expect(await reader.titles([missing])).toEqual(new Map());
+
+    writeTranscript(`${aiTitle("Found")}\n`, missing);
+    expect(await reader.titles([missing])).toEqual(new Map());
+    time += 60_000;
+    expect(await reader.titles([missing])).toEqual(
+      new Map([[missing, "Found"]]),
+    );
+  });
+
+  it(`reads at most ${String(TITLE_READS_PER_CALL)} transcripts a call, and the rest later`, async () => {
+    const ids = Array.from(
+      { length: TITLE_READS_PER_CALL + 2 },
+      (_, index) =>
+        `${String(index).padStart(8, "0")}-3333-4333-8333-333333333333`,
+    );
+    for (const id of ids) writeTranscript(`${aiTitle(id)}\n`, id);
+    const reader = createTranscriptReader(root);
+
+    expect((await reader.titles(ids)).size).toBe(TITLE_READS_PER_CALL);
+    expect((await reader.titles(ids)).size).toBe(ids.length);
   });
 
   it("leaves out sessions with no transcript or no title", async () => {

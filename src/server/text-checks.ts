@@ -58,7 +58,12 @@ export function cleanTitle(value: unknown): string | undefined {
   for (const ch of value) {
     text += isUnsafe(ch.codePointAt(0) ?? 0) ? " " : ch;
   }
-  const chars = [...text.replace(/\s+/g, " ").trim()];
+  // Cut on whole characters as people see them, so an emoji or accent isn't split.
+  const chars = [
+    ...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(
+      text.replace(/\s+/g, " ").trim(),
+    ),
+  ].map((part) => part.segment);
   if (chars.length === 0) return undefined;
   if (chars.length <= TITLE_MAX_CHARS) return chars.join("");
   return `${chars
