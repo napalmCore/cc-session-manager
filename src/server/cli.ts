@@ -2,6 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
+import { parseArgs } from "node:util";
 import { DEFAULT_PORT, POLL_INTERVAL_MS } from "../shared/constants.js";
 import { sessionKeys } from "../shared/notifications.js";
 import {
@@ -69,7 +70,13 @@ import {
 } from "./protect.js";
 import { toSessionView } from "./rules.js";
 import { parseSessions } from "./schema.js";
-import { HANDOVER_LINK_MS, PRINTED_LINK_MS, startServer } from "./server.js";
+import {
+  HANDOVER_LINK_MS,
+  PortInUseError,
+  PRINTED_LINK_MS,
+  startServer,
+} from "./server.js";
+import { fileSignIn, resetSignIn } from "./sign-in.js";
 import { checkPosixFolder, posixPlaces } from "./posix-folders.js";
 import { walkFromHere } from "./process-walk.js";
 import { createFileStore, dataDirectory, secureDataFolder } from "./store.js";
@@ -78,6 +85,40 @@ import { createSessionTracker, enrichWithFinished } from "./tracker.js";
 import { createTranscriptReader, transcriptExists } from "./transcripts.js";
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const USAGE = `Usage: cc-session-manager [--port <number>] [--reset-sign-in]
+
+  --port <number>    Run the dashboard on this port instead of ${String(DEFAULT_PORT)}.
+  --reset-sign-in    Forget the saved sign-in, so every browser and installed app signs in again.`;
+
+// Options (FR-48, FR-50). Anything else is refused, so a typo doesn't start the tool unnoticed.
+let parsed;
+try {
+  parsed = parseArgs({
+    options: {
+      port: { type: "string" },
+      "reset-sign-in": { type: "boolean" },
+      help: { type: "boolean", short: "h" },
+    },
+    strict: true,
+    allowPositionals: false,
+  }).values;
+} catch (error) {
+  console.error(`${(error as Error).message}\n\n${USAGE}`);
+  process.exit(1);
+}
+if (parsed.help === true) {
+  console.log(USAGE);
+  process.exit(0);
+}
+let port = DEFAULT_PORT;
+if (parsed.port !== undefined) {
+  port = /^\d{1,5}$/.test(parsed.port) ? Number(parsed.port) : 0;
+  if (port < 1024 || port > 65535) {
+    console.error(`--port needs a number from 1024 to 65535.\n\n${USAGE}`);
+    process.exit(1);
+  }
+}
 
 const programs = resolvePrograms();
 const dataFolder = dataDirectory();
@@ -111,6 +152,20 @@ if (process.platform !== "win32") {
   }
 }
 
+// The running dashboard keeps its sign-in in memory too, so resetting it there needs the page's
+// Sign out everywhere instead (FR-48).
+if (parsed["reset-sign-in"] === true) {
+  const running = readLock(dataFolder);
+  if (running !== null && processAlive(running.pid)) {
+    console.error(
+      `cc-session-manager is running at http://127.0.0.1:${String(running.port)}. Use Sign out everywhere on its page, or stop it with Ctrl+C and run --reset-sign-in again.`,
+    );
+    process.exit(1);
+  }
+  resetSignIn(dataFolder);
+  console.log("The saved sign-in is forgotten.");
+}
+
 // A second start hands over to the running instance, so the port stays the same (U-15).
 // It tries twice, a second apart, so a lock that's still being written, or an instance that's
 // busy, isn't taken for a stale one.
@@ -138,6 +193,11 @@ const handOver = async (): Promise<boolean> => {
       console.log(
         `cc-session-manager is already running at http://127.0.0.1:${String(existing.port)}`,
       );
+      if (existing.port !== port) {
+        console.log(
+          `It keeps its port, so --port ${String(port)} applies the next time it starts.`,
+        );
+      }
       await openBrowser(link, {
         note: HANDOVER_LINK_NOTE,
         redirectFolder: dataFolder,
@@ -214,26 +274,40 @@ const search = createSearch({
   files: () => history.files(),
   describe: (ids) => history.describe(ids, poller.state().sessions),
 });
-const server = await startServer({
-  preferredPort: DEFAULT_PORT,
-  search,
-  onAction: (request) =>
-    actionsRef.current === undefined
-      ? Promise.resolve({ outcome: "unavailable", message: "Not ready yet." })
-      : actionsRef.current.handle(request),
-  handover: {
-    secret: handoverSecret,
-    onHandover: (handed) => {
-      for (const one of handed) protection.add(one);
-      if (lastSnapshot !== null) publish(lastSnapshot);
-      // The second start exits at once, so its redirect file is deleted here once its link
-      // has expired.
-      setTimeout(() => {
-        sweepRedirectFiles(dataFolder);
-      }, HANDOVER_LINK_MS + 1_000).unref();
+let server: Awaited<ReturnType<typeof startServer>>;
+try {
+  server = await startServer({
+    preferredPort: port,
+    search,
+    // Kept in the data folder, so an installed app stays signed in across restarts (FR-48).
+    signIn: fileSignIn(dataFolder, (message) => {
+      console.log(message);
+    }),
+    onAction: (request) =>
+      actionsRef.current === undefined
+        ? Promise.resolve({ outcome: "unavailable", message: "Not ready yet." })
+        : actionsRef.current.handle(request),
+    handover: {
+      secret: handoverSecret,
+      onHandover: (handed) => {
+        for (const one of handed) protection.add(one);
+        if (lastSnapshot !== null) publish(lastSnapshot);
+        // The second start exits at once, so its redirect file is deleted here once its link
+        // has expired.
+        setTimeout(() => {
+          sweepRedirectFiles(dataFolder);
+        }, HANDOVER_LINK_MS + 1_000).unref();
+      },
     },
-  },
-});
+  });
+} catch (error) {
+  if (!(error instanceof PortInUseError)) throw error;
+  // The tool doesn't move to another port, since an installed app only knows one (FR-50).
+  console.error(
+    `Port ${String(port)} is in use by another program, so cc-session-manager can't start. Close that program, or start with --port <number>. An app installed from the dashboard only works on the port it was installed from.`,
+  );
+  process.exit(1);
+}
 serverRef.current = server;
 
 const lock: InstanceLock = {

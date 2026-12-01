@@ -1,0 +1,29 @@
+:root {
+  color-scheme: light dark;
+  --background: light-dark(#ffffff, #0d1117);
+  --text: light-dark(#1f2328, #e6edf3);
+  --focus: light-dark(#0550ae, #79c0ff);
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--text);
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+main {
+  max-width: 36rem;
+  margin: 4rem auto;
+  padding: 0 1.5rem;
+}
+
+a {
+  color: var(--focus);
+}
+
+a:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}

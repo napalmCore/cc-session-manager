@@ -34,3 +34,13 @@ export function readPageKey(): string | null {
   }
   return cached;
 }
+
+/** After signing out everywhere (FR-48): the key no longer works, so it isn't kept. */
+export function forgetPageKey(): void {
+  cached = null;
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // Nothing was kept.
+  }
+}

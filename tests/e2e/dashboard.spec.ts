@@ -215,6 +215,95 @@ test.describe("page key", () => {
   });
 });
 
+test.describe("installable app (FR-49)", () => {
+  test("links a manifest the browser can read and registers the service worker", async ({
+    page,
+  }) => {
+    await open(page);
+    const href = await page
+      .locator('link[rel="manifest"]')
+      .getAttribute("href");
+    expect(href).toBe("/manifest.webmanifest");
+    const manifest = (await (await page.request.get(href ?? "")).json()) as {
+      start_url: string;
+      display: string;
+      icons: unknown[];
+    };
+    expect(manifest.start_url).toBe("/");
+    expect(manifest.display).toBe("standalone");
+    expect(manifest.icons.length).toBeGreaterThanOrEqual(2);
+    const scope = await page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.ready;
+      return new URL(registration.scope).pathname;
+    });
+    expect(scope).toBe("/");
+  });
+
+  test("shows the offline page when the tool isn't running", async ({
+    page,
+  }) => {
+    await open(page);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    // The worker takes over the page once it's active, so it handles the next navigation.
+    await page.reload();
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await server.close();
+    closed = true;
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { name: "cc-session-manager isn't running" }),
+    ).toBeVisible();
+    const results = await new AxeBuilder({ page }).analyze();
+    expect(results.violations).toEqual([]);
+  });
+});
+
+test.describe("sign out everywhere (FR-48)", () => {
+  test("asks first, with Cancel focused, and Cancel keeps the sign-in", async ({
+    page,
+  }) => {
+    await open(page);
+    await page.getByRole("button", { name: "Sign out everywhere…" }).click();
+    const dialog = page.getByRole("alertdialog", {
+      name: "Sign out everywhere?",
+    });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+    const results = await new AxeBuilder({ page }).analyze();
+    expect(results.violations).toEqual([]);
+    await page.keyboard.press("Enter");
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByText("Loading sessions…")).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  });
+
+  test("signs out every tab, and the old link can't sign back in", async ({
+    page,
+    context,
+  }) => {
+    await open(page);
+    const other = await context.newPage();
+    await other.goto(`http://127.0.0.1:${String(server.port)}/`);
+    await expect(other.getByRole("heading", { level: 1 })).toBeVisible();
+    await page.getByRole("button", { name: "Sign out everywhere…" }).click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Sign out everywhere" })
+      .click();
+    await expect(page.getByText(/Not signed in/)).toBeVisible();
+    await expect(
+      other.getByText(
+        "Not connected to the local server. Trying to reconnect.",
+      ),
+    ).toBeVisible();
+    await other.reload();
+    await expect(other.getByText(/Not signed in/)).toBeVisible();
+    await page.goto(server.loginUrl);
+    await expect(page.getByText(/invalid or was already used/)).toBeVisible();
+  });
+});
+
 test.describe("session groups", () => {
   test("places sessions in the right groups", async ({ page }) => {
     await open(page);

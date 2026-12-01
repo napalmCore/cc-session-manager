@@ -91,7 +91,7 @@ Records stay in the file while the CLI still lists a session, even after 24 hour
 | A field is missing                            | Mark it as unavailable and show a banner. The exception is a missing `status` on an identified interactive session not listed in the previous successful poll, which raises no banner for that poll. |
 | Transcript is missing or unreadable           | Show the session without metadata.                                                                                                                                                                   |
 | Store file is corrupt                         | Set it aside, start with an empty list, and show a notice.                                                                                                                                           |
-| Default port is busy                          | Try the next free port.                                                                                                                                                                              |
+| Default port is busy                          | Stop and say so, suggesting `--port`; an installed app can't follow another port (FR-50, 0.7.0).                                                                                                     |
 
 ## Requirements coverage
 
@@ -974,3 +974,31 @@ Requirements: FR-47 and C-25, in the 0.6.0 section of [requirements.md](requirem
 - Unit tests: the reader's allow-list and order, cleaning, the tail read and its fallback, the `titles` cache, the tracker after a restart with no save, the store never writing a title, History and search details, labels, announcements, and notifications.
 - Browser tests: History and Search rows named by title, with their groups' accessible names.
 - A live check that a real session's row, History, and Search show the same title as Claude Code's own session list.
+
+## 0.7.0: installable app
+
+Requirements: FR-48, FR-49, FR-50, and C-26, in the 0.7.0 section of [requirements.md](requirements.md). Decision: [0034](decisions/0034-installable-app.md).
+
+### Sign-in that lasts
+
+- **Store:** `sign-in.ts` holds a `SignInStore` with `current`, `expiresAt`, `renew`, and `rotate`. `fileSignIn` keeps `{version, secret, pageKey, renewedAt}` in `sign-in.json` in the data folder, written to a private temporary file (`wx`, mode 0600) and renamed, so a half-written file is never read. It's read with a strict schema; a damaged file, extra fields, an expired one, or one dated more than a minute ahead is replaced with a new one. `memorySignIn` keeps the old per-run behavior, and is the default when the server isn't given a store, as in tests.
+- **Server:** the cookie check and the page-key check read the store on each request, so a rotation takes effect at once. A used sign-in link calls `renew`, and the cookie gets `Max-Age` up to the sign-in's end. A sign-in that ends while the tool runs is replaced on its next use. The cookie's name still carries the port.
+- **Sign out everywhere:** `POST /api/sign-out` has the action routes' guards (cookie, `Host`, `Origin`, page key). It rotates the store, deletes the cookie, and closes every WebSocket with code 1008, so other pages stop getting updates at once. The page forgets its key and reloads, which shows the server's "Not signed in" text.
+- **CLI:** `--reset-sign-in` deletes the file before starting, and refuses if the lock shows a running tool, whose secret is also in memory. If the file can't be written, the store keeps the new secret in memory for the run and the terminal says the sign-in will end when the tool stops.
+
+### Installable
+
+- **Files:** `src/web/public` holds `manifest.webmanifest`, `sw.js`, `offline.html`, `offline.css`, and three icons drawn by `scripts/make-icons.mjs`; Vite copies them into `dist/web`. `index.html` links the manifest, icon, and theme colour, and `main.tsx` registers the worker, ignoring a failure.
+- **Served before the sign-in check:** a fixed list of those paths, after the `Host` check, since a browser fetches the manifest without cookies. Every other path, including `/` and `/index.html`, still needs the cookie. All responses keep `Cache-Control: no-store`. The page's policy adds `manifest-src 'self'`, `worker-src 'self'`, and `img-src 'self'`.
+- **Service worker:** it caches the offline page, its stylesheet, and the 192 px icon on install, and deletes older caches on activation. For a navigation it asks the network and shows the offline page only if the request fails, so the server's own answers, such as "Not signed in", are shown as they are. It answers the three kept files from the cache only when the network fails, and leaves every other request alone (C-26).
+
+### Fixed port
+
+- `listen` tries only the given port, and turns `EADDRINUSE` into a `PortInUseError`. The CLI catches it and prints FR-50's message. Port 0, used by tests, still picks a free port.
+- The CLI parses options with `node:util`'s `parseArgs` in strict mode: `--port`, `--reset-sign-in`, and `--help`.
+
+### Testing approach
+
+- Unit tests: the store's lifetime, renewal, rotation, reset, damaged files, write failure, file mode, and no temporary files left; the server keeping a sign-in across a restart, ending it after 30 days, and signing out everywhere with its guards; the public files with and without a sign-in, and the `Host` check on them; a busy port refused.
+- Browser tests: the manifest and service worker registered, the offline page when the server stops with an axe scan, and Sign out everywhere's dialog, its Cancel, and signing out two tabs.
+- A live check (L42) of installing the app in Chrome or Edge on Windows, reopening it after the tool restarts, the offline page, and signing out.

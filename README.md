@@ -24,6 +24,12 @@ pnpm start
 
 The tool starts a server on `127.0.0.1` and opens the dashboard in your browser with a one-time sign-in link. The link works once, for 2 minutes. If no browser opens, it prints the link instead; on macOS and Linux it always prints it. Press Ctrl+C in its terminal to stop it. Starting it again while it runs opens the running one instead.
 
+The dashboard runs on port 4780. If another program uses that port, the tool says so and stops; start it with `--port <number>` to use another. `--help` lists the options.
+
+### Install it as an app
+
+In Chrome or Edge, use the install button in the address bar, or the menu's **Install app**; in Safari on macOS, use **File > Add to Dock**. The app opens in its own window and stays signed in for 30 days from the last sign-in link, even when the tool restarts. The app can't start the tool itself: if the tool isn't running, it says how to start it. **Sign out everywhere** on the page, or `--reset-sign-in` while the tool is stopped, signs out every browser and app.
+
 To use Stop, Delete, End, and Send on every session, start it from a normal terminal, not from inside a Claude Code session. A session that starts the dashboard is protected from those actions.
 
 ## What it does
@@ -44,7 +50,7 @@ See the [release notes](docs/release-notes.md) for details, the safety rules for
 
 ## Privacy
 
-The tool itself sends nothing off your computer. It runs `claude agents --json --all`, and Open, Resume, New session, Fork, and Send start Claude Code, which works as it normally does. It reads session transcripts for token counts, model, branch, folder, and times, never keeping message text. It also reads each session's title, the one you set or the one Claude Code generated from your prompts, and shows it on the page and in desktop notifications, but never saves it. Only Search reads message text, when you search, and it keeps only its results, in memory, until the page fetches them or for at most 60 seconds. It saves finished sessions with their token counts, without their names or message text, in `%LOCALAPPDATA%\cc-session-manager` on Windows, `~/Library/Application Support/cc-session-manager` on macOS, and `~/.local/state/cc-session-manager` on Linux, or `$XDG_STATE_HOME/cc-session-manager` when that's set. A damaged saved file is set aside with names removed, or deleted if it isn't JSON.
+The tool itself sends nothing off your computer. It runs `claude agents --json --all`, and Open, Resume, New session, Fork, and Send start Claude Code, which works as it normally does. It reads session transcripts for token counts, model, branch, folder, and times, never keeping message text. It also reads each session's title, the one you set or the one Claude Code generated from your prompts, and shows it on the page and in desktop notifications, but never saves it. Only Search reads message text, when you search, and it keeps only its results, in memory, until the page fetches them or for at most 60 seconds. It saves finished sessions with their token counts, without their names or message text, in `%LOCALAPPDATA%\cc-session-manager` on Windows, `~/Library/Application Support/cc-session-manager` on macOS, and `~/.local/state/cc-session-manager` on Linux, or `$XDG_STATE_HOME/cc-session-manager` when that's set. A damaged saved file is set aside with names removed, or deleted if it isn't JSON. The same folder keeps the sign-in, `sign-in.json`, readable only by you, so the dashboard stays signed in across restarts.
 
 ## Development
 

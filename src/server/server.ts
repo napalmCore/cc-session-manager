@@ -8,7 +8,7 @@ import { createAdaptorServer } from "@hono/node-server";
 import { createNodeWebSocket } from "@hono/node-ws";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { getCookie, setCookie } from "hono/cookie";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { WSContext } from "hono/ws";
 import { z } from "zod";
 import {
@@ -24,9 +24,9 @@ import type {
 import { handoverProof, proofMatches } from "./instance.js";
 import { type Identity, identitySchema, toIdentity } from "./protect.js";
 import type { Search } from "./search.js";
+import { memorySignIn, type SignInStore } from "./sign-in.js";
 
 const LOOPBACK = "127.0.0.1";
-const PORT_ATTEMPTS = 20;
 /** The body limit for most actions, and the larger one for Start's prompt (NFR-14). */
 const MAX_ACTION_BODY = 4096;
 const MAX_START_BODY = 32_768;
@@ -100,7 +100,31 @@ const CONTENT_TYPES: Record<string, string> = {
   ".css": "text/css; charset=utf-8",
   ".svg": "image/svg+xml",
   ".map": "application/json",
+  ".png": "image/png",
+  ".webmanifest": "application/manifest+json",
 };
+
+/**
+ * What a browser needs to install the dashboard and to show the offline page (FR-49). They hold
+ * nothing about sessions, and a browser fetches the manifest without cookies, so they're served
+ * before the sign-in check.
+ */
+const PUBLIC_FILES = new Set([
+  "/manifest.webmanifest",
+  "/sw.js",
+  "/offline.html",
+  "/offline.css",
+  "/icon-192.png",
+  "/icon-512.png",
+  "/icon-maskable-512.png",
+]);
+
+/** The port is taken, and the tool doesn't move to another one, since an installed app can't follow (FR-50). */
+export class PortInUseError extends Error {
+  constructor(readonly port: number) {
+    super(`Port ${String(port)} is in use`);
+  }
+}
 
 export interface ServerOptions {
   preferredPort: number;
@@ -109,6 +133,8 @@ export interface ServerOptions {
   onAction?: (request: ActionRequest) => Promise<ActionResult>;
   /** Search inside conversations (FR-36). */
   search?: Search;
+  /** Where the sign-in lives. Without it, the sign-in lasts only as long as this run (FR-48). */
+  signIn?: SignInStore;
   /** Lets a second start of the tool hand over to this one (U-15). */
   handover?: {
     secret: string;
@@ -154,29 +180,20 @@ function loadAssets(webDir: string): Map<string, string> {
   return assets;
 }
 
-function listen(server: Server, preferredPort: number): Promise<number> {
-  const attempts = preferredPort === 0 ? 1 : PORT_ATTEMPTS;
-
-  const tryPort = (port: number, remaining: number): Promise<number> =>
-    new Promise((resolve, reject) => {
-      const onError = (error: NodeJS.ErrnoException) => {
-        server.off("listening", onListening);
-        if (error.code === "EADDRINUSE" && remaining > 1) {
-          resolve(tryPort(port + 1, remaining - 1));
-        } else {
-          reject(error);
-        }
-      };
-      const onListening = () => {
-        server.off("error", onError);
-        resolve((server.address() as AddressInfo).port);
-      };
-      server.once("error", onError);
-      server.once("listening", onListening);
-      server.listen(port, LOOPBACK);
-    });
-
-  return tryPort(preferredPort, attempts);
+function listen(server: Server, port: number): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const onError = (error: NodeJS.ErrnoException) => {
+      server.off("listening", onListening);
+      reject(error.code === "EADDRINUSE" ? new PortInUseError(port) : error);
+    };
+    const onListening = () => {
+      server.off("error", onError);
+      resolve((server.address() as AddressInfo).port);
+    };
+    server.once("error", onError);
+    server.once("listening", onListening);
+    server.listen(port, LOOPBACK);
+  });
 }
 
 export async function startServer(
@@ -185,13 +202,13 @@ export async function startServer(
   const webDir =
     options.webDir ?? fileURLToPath(new URL("../web", import.meta.url));
   const assets = loadAssets(webDir);
-  const sessionSecret = randomBytes(32).toString("hex");
+  const now = options.now ?? Date.now;
+  const signIn = options.signIn ?? memorySignIn(now);
   // Browsers send cookies to every port on a host, so the cookie alone could reach another local
   // program. The page key travels only in the sign-in redirect's fragment, which browsers never
   // send to a server, and lives in the page's own storage, which is per port.
-  const pageKey = randomBytes(32).toString("hex");
   const hasPageKey = (value: string | undefined) =>
-    value !== undefined && secureEquals(value, pageKey);
+    value !== undefined && secureEquals(value, signIn.current().pageKey);
   const styleNonce = randomBytes(16).toString("hex");
   const clients = new Set<WSContext>();
   let loginToken: string | null = randomBytes(32).toString("hex");
@@ -199,7 +216,6 @@ export async function startServer(
   const handoverLinks = new Map<string, number>();
   // A recorded handover request can't be sent again to get another link.
   const usedNonces = new Set<string>();
-  const now = options.now ?? Date.now;
   const monotonic = options.monotonic ?? (() => performance.now());
   let loginExpiresAt: number | null = null;
   let port = 0;
@@ -216,6 +232,9 @@ export async function startServer(
       "base-uri 'none'",
       "form-action 'none'",
       "frame-ancestors 'none'",
+      "manifest-src 'self'",
+      "worker-src 'self'",
+      "img-src 'self'",
     ].join("; ");
   const toMessage = (snapshot: Snapshot) =>
     JSON.stringify({ type: "snapshot", snapshot } satisfies SnapshotMessage);
@@ -328,19 +347,34 @@ export async function startServer(
       return c.text("This sign-in link is invalid or was already used.", 403);
     }
     if (first) loginToken = null;
-    setCookie(c, cookieName(), sessionSecret, {
+    // Using a link proves the user is at the terminal, so the sign-in lasts a full period again.
+    signIn.renew();
+    const { secret, pageKey } = signIn.current();
+    setCookie(c, cookieName(), secret, {
       httpOnly: true,
       sameSite: "Strict",
       path: "/",
+      maxAge: Math.max(0, Math.floor((signIn.expiresAt() - now()) / 1000)),
     });
     return c.redirect(`/#key=${pageKey}`, 303);
   });
 
+  app.get("*", async (c, next) => {
+    if (!PUBLIC_FILES.has(c.req.path)) {
+      await next();
+      return undefined;
+    }
+    const file = assets.get(c.req.path);
+    if (!file) return c.text("Not found", 404);
+    const type = CONTENT_TYPES[extname(file)] ?? "application/octet-stream";
+    return c.body(readFileSync(file), 200, { "Content-Type": type });
+  });
+
   app.use("*", async (c, next) => {
     const cookie = getCookie(c, cookieName());
-    if (!cookie || !secureEquals(cookie, sessionSecret)) {
+    if (!cookie || !secureEquals(cookie, signIn.current().secret)) {
       return c.text(
-        "Not signed in. Restart cc-session-manager to get a new link.",
+        "Not signed in. Run cc-session-manager in a terminal to get a sign-in link.",
         401,
       );
     }
@@ -438,6 +472,23 @@ export async function startServer(
       return c.json(await options.onAction(request.data), 200);
     },
   );
+
+  // Sign out everywhere (FR-48): a new secret and page key, so every browser and installed app
+  // needs a new sign-in link. Same guards as actions.
+  app.post("/api/sign-out", (c) => {
+    if (c.req.header("origin") !== `http://${expectedHost()}`) {
+      return c.json({ message: "Forbidden" }, 403);
+    }
+    if (!hasPageKey(c.req.header(PAGE_KEY_HEADER))) {
+      return c.json({ message: "Forbidden" }, 403);
+    }
+    signIn.rotate();
+    deleteCookie(c, cookieName(), { path: "/" });
+    // Open pages stop getting updates at once, not when they next reconnect.
+    for (const client of clients) client.close(1008, "Signed out");
+    clients.clear();
+    return c.json({ signedOut: true }, 200);
+  });
 
   // Search routes (FR-36, C-16): the same guards as actions, all POSTs so the browser sends its
   // Origin, and nothing cached. Results go only to whoever has the search's random id.

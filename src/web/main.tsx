@@ -7,6 +7,12 @@ import { readPageKey } from "./pageKey.js";
 // Takes the key out of the address before anything renders.
 readPageKey();
 
+// Lets the browser install the dashboard as an app and show a page when the tool isn't
+// running (FR-49). The dashboard works the same without it.
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+}
+
 const root = document.getElementById("root");
 if (root) {
   createRoot(root).render(
