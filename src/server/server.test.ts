@@ -1,9 +1,15 @@
 import http from "node:http";
 import net from "node:net";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { toSessionView } from "./rules.js";
-import { PRINTED_LINK_MS, startServer, type RunningServer } from "./server.js";
+import {
+  PortInUseError,
+  PRINTED_LINK_MS,
+  startServer,
+  type RunningServer,
+} from "./server.js";
 
 let server: RunningServer;
 let pageKey = "";
@@ -447,10 +453,136 @@ describe("shutting down", () => {
   });
 });
 
-describe("port selection", () => {
-  it("falls back to the next free port when the preferred one is busy", async () => {
-    const other = await startServer({ preferredPort: server.port });
-    expect(other.port).not.toBe(server.port);
-    await other.close();
+describe("port selection (FR-50)", () => {
+  it("refuses a busy port instead of moving to the next one", async () => {
+    await expect(
+      startServer({ preferredPort: server.port }),
+    ).rejects.toBeInstanceOf(PortInUseError);
+  });
+});
+
+describe("installable app (FR-49)", () => {
+  // The source folder's public files, served as the build serves them.
+  beforeEach(async () => {
+    await server.close();
+    server = await startServer({
+      preferredPort: 0,
+      webDir: fileURLToPath(new URL("../web/public", import.meta.url)),
+    });
+  });
+
+  it("serves the manifest, service worker, offline page, and icons without a sign-in", async () => {
+    for (const [path, type] of [
+      ["/manifest.webmanifest", "application/manifest+json"],
+      ["/sw.js", "text/javascript"],
+      ["/offline.html", "text/html"],
+      ["/offline.css", "text/css"],
+      ["/icon-192.png", "image/png"],
+      ["/icon-512.png", "image/png"],
+      ["/icon-maskable-512.png", "image/png"],
+    ] as const) {
+      const response = await request(path);
+      expect(response.status, path).toBe(200);
+      expect(response.headers["content-type"], path).toContain(type);
+      expect(response.headers["cache-control"], path).toBe("no-store");
+    }
+  });
+
+  it("still needs a sign-in for the page and for any other file", async () => {
+    expect((await request("/")).status).toBe(401);
+    expect((await request("/index.html")).status).toBe(401);
+    expect((await request("/manifest.json")).status).toBe(401);
+  });
+
+  it("still checks the Host header for the public files", async () => {
+    const response = await request("/manifest.webmanifest", {
+      host: "evil.example",
+    });
+    expect(response.status).toBe(403);
+  });
+
+  it("lets the page use the manifest and the service worker", async () => {
+    const cookie = await login();
+    const page = await request("/", { cookie });
+    const policy = page.headers["content-security-policy"] ?? "";
+    expect(policy).toContain("manifest-src 'self'");
+    expect(policy).toContain("worker-src 'self'");
+  });
+});
+
+describe("sign out everywhere (FR-48)", () => {
+  const signOut = (
+    cookie: string,
+    key: string,
+    origin = `http://127.0.0.1:${String(server.port)}`,
+  ): Promise<RawResponse> =>
+    new Promise((resolve, reject) => {
+      const req = http.request(
+        {
+          host: "127.0.0.1",
+          port: server.port,
+          path: "/api/sign-out",
+          method: "POST",
+          headers: { cookie, origin, "x-ccsm-key": key },
+        },
+        (res) => {
+          let body = "";
+          res.on("data", (chunk: Buffer) => {
+            body += chunk.toString();
+          });
+          res.on("end", () => {
+            resolve({
+              status: res.statusCode ?? 0,
+              headers: res.headers,
+              body,
+            });
+          });
+        },
+      );
+      req.on("error", reject);
+      req.end();
+    });
+
+  it("ends this run's cookie and page key, and closes open pages", async () => {
+    const cookie = await login();
+    const socket = new WebSocket(
+      `ws://127.0.0.1:${String(server.port)}/ws`,
+      protocols(pageKey),
+      {
+        headers: { cookie, origin: `http://127.0.0.1:${String(server.port)}` },
+      },
+    );
+    await new Promise((resolve) => socket.once("open", resolve));
+    const closed = new Promise<number>((resolve) =>
+      socket.once("close", resolve),
+    );
+    const response = await signOut(cookie, pageKey);
+    expect(response.status).toBe(200);
+    expect(response.headers["set-cookie"]?.[0]).toContain("Max-Age=0");
+    expect(await closed).toBe(1008);
+    expect((await request("/", { cookie })).status).toBe(401);
+  });
+
+  it("refuses without the page key or from another origin", async () => {
+    const cookie = await login();
+    expect((await signOut(cookie, "0".repeat(64))).status).toBe(403);
+    expect((await signOut(cookie, pageKey, "http://evil.example")).status).toBe(
+      403,
+    );
+    expect((await signOut("", pageKey)).status).toBe(401);
+    expect((await request("/", { cookie })).status).not.toBe(401);
+  });
+});
+
+describe("sign-in clears what another program left (0034)", () => {
+  it("asks the browser to clear this origin's storage and workers", async () => {
+    const response = await request(loginPath());
+    expect(response.status).toBe(303);
+    expect(response.headers["clear-site-data"]).toBe('"storage"');
+  });
+
+  it("gives a session cookie, not a lasting one", async () => {
+    const response = await request(loginPath());
+    expect(response.headers["set-cookie"]?.[0]).not.toMatch(/Max-Age|Expires/i);
   });
 });

@@ -8,6 +8,8 @@ SDLC records for cc-session-manager, a tool for managing and monitoring Claude C
 
 **0.6.0, session titles ([0033](decisions/0033-session-titles.md)): Release, done.** Sessions are named by the title in their transcript, the one the user set or else Claude Code's generated one, everywhere, held in memory only (#95, #116). Testing closed on 2026-12-01, and 0.6.0 was released the same day. Iteration 7 isn't planned yet.
 
+**0.7.0, installable app ([0034](decisions/0034-installable-app.md)): Build.** The dashboard can be installed as a progressive web app, with a fixed port; the sign-in stays per run, after the security review (#119). Starting with the computer is tracked in #120.
+
 ## How these docs work
 
 - Living documents describe what is true today. Git keeps their history.
@@ -15,12 +17,12 @@ SDLC records for cc-session-manager, a tool for managing and monitoring Claude C
 
 ## Living documents
 
-| Document                               | Status                                              |
-| -------------------------------------- | --------------------------------------------------- |
-| [`requirements.md`](requirements.md)   | Signed off for iteration 6; 0.6.0 added by 0033     |
-| [`design.md`](design.md)               | Signed off for iteration 6; 0.6.0 added by 0033     |
-| [`test-plan.md`](test-plan.md)         | Exit criteria met for iterations 2 to 6             |
-| [`release-notes.md`](release-notes.md) | 0.6.0, 0.5.0, 0.4.1, 0.4.0, 0.3.0, 0.2.0, and 0.1.0 |
+| Document                               | Status                                                             |
+| -------------------------------------- | ------------------------------------------------------------------ |
+| [`requirements.md`](requirements.md)   | Signed off for iteration 6; 0.6.0 and 0.7.0 added by 0033 and 0034 |
+| [`design.md`](design.md)               | Signed off for iteration 6; 0.6.0 and 0.7.0 added by 0033 and 0034 |
+| [`test-plan.md`](test-plan.md)         | Exit criteria met for iterations 2 to 6                            |
+| [`release-notes.md`](release-notes.md) | 0.6.0, 0.5.0, 0.4.1, 0.4.0, 0.3.0, 0.2.0, and 0.1.0                |
 
 ## Decision log
 
@@ -59,3 +61,4 @@ SDLC records for cc-session-manager, a tool for managing and monitoring Claude C
 | [0031](decisions/0031-iteration-6-requirements.md)      | Iteration 6 requirements choices                    | Accepted                                  |
 | [0032](decisions/0032-iteration-6-design.md)            | Iteration 6 design choices                          | Accepted                                  |
 | [0033](decisions/0033-session-titles.md)                | Session titles, for 0.6.0                           | Accepted                                  |
+| [0034](decisions/0034-installable-app.md)               | Install the dashboard as an app, for 0.7.0          | Accepted                                  |

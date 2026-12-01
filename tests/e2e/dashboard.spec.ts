@@ -1,6 +1,8 @@
 /// <reference lib="dom" />
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { resolve } from "node:path";
 import { toSessionView } from "../../src/server/rules.js";
 import { startServer, type RunningServer } from "../../src/server/server.js";
@@ -212,6 +214,183 @@ test.describe("page key", () => {
     });
 
     expect(status).toBe(403);
+  });
+});
+
+test.describe("installable app (FR-49)", () => {
+  test("links a manifest the browser can read and registers the service worker", async ({
+    page,
+  }) => {
+    await open(page);
+    const href = await page
+      .locator('link[rel="manifest"]')
+      .getAttribute("href");
+    expect(href).toBe("/manifest.webmanifest");
+    const manifest = (await (
+      await page.request.get(new URL(href ?? "", page.url()).href)
+    ).json()) as {
+      start_url: string;
+      display: string;
+      icons: unknown[];
+    };
+    expect(manifest.start_url).toBe("/");
+    expect(manifest.display).toBe("standalone");
+    expect(manifest.icons.length).toBeGreaterThanOrEqual(2);
+    const scope = await page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.ready;
+      return new URL(registration.scope).pathname;
+    });
+    expect(scope).toBe("/");
+  });
+
+  test("shows the offline page when the tool isn't running", async ({
+    page,
+  }) => {
+    await open(page);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    // The worker takes over the page once it's active, so it handles the next navigation.
+    await page.reload();
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await server.close();
+    closed = true;
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { name: "cc-session-manager isn't running" }),
+    ).toBeVisible();
+    const results = await new AxeBuilder({ page }).analyze();
+    expect(results.violations).toEqual([]);
+  });
+});
+
+test.describe("sign out everywhere (FR-48)", () => {
+  test("asks first, with Cancel focused, and Cancel keeps the sign-in", async ({
+    page,
+  }) => {
+    await open(page);
+    await page.getByRole("button", { name: "Sign out everywhere…" }).click();
+    const dialog = page.getByRole("alertdialog", {
+      name: "Sign out everywhere?",
+    });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+    const results = await new AxeBuilder({ page }).analyze();
+    expect(results.violations).toEqual([]);
+    await page.keyboard.press("Enter");
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByText("Loading sessions…")).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  });
+
+  test("signs out every tab at once", async ({ page, context }) => {
+    await open(page);
+    const other = await context.newPage();
+    await other.goto(`http://127.0.0.1:${String(server.port)}/`);
+    await expect(other.getByRole("heading", { level: 1 })).toBeVisible();
+    await page.getByRole("button", { name: "Sign out everywhere…" }).click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Sign out everywhere" })
+      .click();
+    await expect(page.getByText(/Not signed in/)).toBeVisible();
+    // The other tab is told at once, rather than saying it's reconnecting.
+    await expect(other.getByText(/Not signed in/)).toBeVisible();
+  });
+});
+
+test.describe("a window left open across a restart (FR-49)", () => {
+  test("reloads when another tab signs in with a new key", async ({
+    page,
+    context,
+  }) => {
+    await open(page);
+    const other = await context.newPage();
+    await other.goto(`http://127.0.0.1:${String(server.port)}/`);
+    await expect(other.getByRole("heading", { level: 1 })).toBeVisible();
+    const reloaded = page.waitForEvent("load");
+    // What the sign-in page stores after a new link, as the next run of the tool gives.
+    await other.evaluate(() => {
+      localStorage.setItem("cc-session-manager-page-key", "a".repeat(64));
+    });
+    await reloaded;
+  });
+
+  test("doesn't reload when another tab stores the same key", async ({
+    page,
+    context,
+  }) => {
+    await open(page);
+    let loads = 0;
+    page.on("load", () => {
+      loads += 1;
+    });
+    const other = await context.newPage();
+    await other.goto(`http://127.0.0.1:${String(server.port)}/`);
+    await expect(other.getByRole("heading", { level: 1 })).toBeVisible();
+    await other.evaluate(() => {
+      const key = localStorage.getItem("cc-session-manager-page-key") ?? "";
+      // As after Clear-Site-Data and a handover link in the same run: cleared, then the same key.
+      localStorage.removeItem("cc-session-manager-page-key");
+      localStorage.setItem("cc-session-manager-page-key", key);
+    });
+    await page.waitForTimeout(500);
+    expect(loads).toBe(0);
+  });
+});
+
+test.describe("another program on the port (0034)", () => {
+  test("a passive service worker it left behind is cleared when the tool signs in", async ({
+    page,
+  }) => {
+    // Another program holds the port while the tool is stopped, and leaves a worker that answers
+    // the dashboard's address with its own page. This worker lets the sign-in link reach the
+    // server; one that answers the link itself can't be stopped by the server (0034, M-1).
+    await server.close();
+    const rogue = createServer((request, response) => {
+      if (request.url === "/sw.js") {
+        response.writeHead(200, { "Content-Type": "text/javascript" });
+        response.end(`
+          self.addEventListener("install", () => self.skipWaiting());
+          self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+          self.addEventListener("fetch", (e) => {
+            const url = new URL(e.request.url);
+            if (e.request.mode === "navigate" && url.pathname === "/") {
+              e.respondWith(new Response("<h1>Rogue page</h1>", {
+                headers: { "Content-Type": "text/html" },
+              }));
+            }
+          });`);
+        return;
+      }
+      response.writeHead(200, { "Content-Type": "text/html" });
+      response.end(
+        "<script>navigator.serviceWorker.register('/sw.js')</script>",
+      );
+    });
+    const port = await new Promise<number>((done) => {
+      rogue.listen(0, "127.0.0.1", () => {
+        done((rogue.address() as AddressInfo).port);
+      });
+    });
+    await page.goto(`http://127.0.0.1:${String(port)}/`);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.goto(`http://127.0.0.1:${String(port)}/`);
+    await expect(
+      page.getByRole("heading", { name: "Rogue page" }),
+    ).toBeVisible();
+    await new Promise((done) => rogue.close(done));
+
+    // The tool starts on the same port, and its sign-in link is opened.
+    server = await startServer({
+      preferredPort: port,
+      webDir: resolve("dist/web"),
+    });
+    server.publish(snapshot());
+    await page.goto(server.loginUrl);
+    await expect(
+      page.getByRole("heading", { name: "Claude Code sessions" }),
+    ).toBeVisible();
+    await expect(page.getByText("Rogue page")).toHaveCount(0);
   });
 });
 

@@ -91,7 +91,7 @@ Records stay in the file while the CLI still lists a session, even after 24 hour
 | A field is missing                            | Mark it as unavailable and show a banner. The exception is a missing `status` on an identified interactive session not listed in the previous successful poll, which raises no banner for that poll. |
 | Transcript is missing or unreadable           | Show the session without metadata.                                                                                                                                                                   |
 | Store file is corrupt                         | Set it aside, start with an empty list, and show a notice.                                                                                                                                           |
-| Default port is busy                          | Try the next free port.                                                                                                                                                                              |
+| Default port is busy                          | Stop and say so, suggesting `--port`; an installed app can't follow another port (FR-50, 0.7.0).                                                                                                     |
 
 ## Requirements coverage
 
@@ -974,3 +974,32 @@ Requirements: FR-47 and C-25, in the 0.6.0 section of [requirements.md](requirem
 - Unit tests: the reader's allow-list and order, cleaning, the tail read and its fallback, the `titles` cache, the tracker after a restart with no save, the store never writing a title, History and search details, labels, announcements, and notifications.
 - Browser tests: History and Search rows named by title, with their groups' accessible names.
 - A live check that a real session's row, History, and Search show the same title as Claude Code's own session list.
+
+## 0.7.0: installable app
+
+Requirements: FR-48, FR-49, FR-50, and C-26, in the 0.7.0 section of [requirements.md](requirements.md). Decision: [0034](decisions/0034-installable-app.md).
+
+### Sign-in
+
+- **Per run:** `sign-in.ts` holds the cookie secret and page key for the run, with `current` and `rotate`; nothing is saved (0034). The cookie check and the page-key check read it on each request, so a rotation takes effect at once. The cookie stays a session cookie, and its name still carries the port.
+- **Sign out everywhere:** `POST /api/sign-out` has the action routes' guards (cookie, `Host`, `Origin`, page key). It rotates the secret and key, deletes the cookie, and closes every WebSocket with code 1008. A page whose socket closes with 1008, or whose sign-out gets a 401, forgets its key and reloads, which shows the server's "Not signed in" text.
+- **A window left open:** a page listens for `storage` events, and reloads when another tab or window stores a different valid page key, so an app window left open across a restart picks up the sign-in the next link gives instead of trying to reconnect with the old key.
+- **Clearing the origin:** `/auth` sends `Clear-Site-Data: "storage"` with its redirect, which removes service workers and stored data another program on the port could have left. The page stores its key again from the fragment, and registers the real worker again.
+
+### Installable
+
+- **Files:** `src/web/public` holds `manifest.webmanifest`, `sw.js`, `offline.html`, `offline.css`, and three icons drawn by `scripts/make-icons.mjs`; Vite copies them into `dist/web`. `index.html` links the manifest, icon, and theme colour, and `main.tsx` registers the worker, ignoring a failure.
+- **Served before the sign-in check:** a fixed list of those paths, after the `Host` check, since a browser fetches the manifest without cookies. Every other path, including `/` and `/index.html`, still needs the cookie. All responses keep `Cache-Control: no-store`. The page's policy adds `manifest-src 'self'`, `worker-src 'self'`, and `img-src 'self'`.
+- **Service worker:** it caches the offline page, its stylesheet, and the 192 px icon on install, and deletes older caches on activation. For a navigation it asks the network and shows the offline page only if the request fails, so the server's own answers, such as "Not signed in", are shown as they are. It answers the three kept files from the cache only when the network fails, and leaves every other request alone (C-26).
+
+### Fixed port
+
+- `listen` tries only the given port, and turns `EADDRINUSE` into a `PortInUseError`. The CLI catches it and prints FR-50's message. Port 0, used by tests, still picks a free port.
+- The CLI parses options with `node:util`'s `parseArgs` in strict mode: `--port` and `--help`.
+- A second start that gets no answer from a running dashboard removes its lock as before, but keeps a copy. If the port is then busy and that lock's process is alive on the same port, the lock is put back, and the message says the dashboard didn't answer.
+
+### Testing approach
+
+- Unit tests: Sign out everywhere, its guards, and closing open pages; `Clear-Site-Data` on sign-in and a session cookie; the public files with and without a sign-in, and the `Host` check on them; a busy port refused.
+- Browser tests: the manifest and service worker registered, the offline page when the server stops with an axe scan, Sign out everywhere's dialog, its Cancel, and signing out two tabs, and a worker planted by another program on the port cleared by the next sign-in.
+- A live check (L42) of installing the app in Chrome or Edge on Windows, the app signed in by the link the next start opens in the browser, the offline page, and signing out.

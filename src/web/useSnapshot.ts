@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import type { ServerMessage, Snapshot } from "../shared/protocol.js";
-import { readPageKey } from "./pageKey.js";
+import { forgetPageKey, readPageKey } from "./pageKey.js";
 
 const RECONNECT_MS = 2000;
+/** The close code the server uses after Sign out everywhere. */
+const SIGNED_OUT = 1008;
 
 /** When the latest successful poll started, on this page's clock (BUG-9). */
 export interface Freshness {
@@ -41,8 +43,15 @@ export function useSnapshot() {
         }
         setSnapshot(message.snapshot);
       };
-      socket.onclose = () => {
+      socket.onclose = (event: CloseEvent) => {
         if (disposed) return;
+        // Signed out everywhere (FR-48): reconnecting can't work, so the page shows the server's
+        // "Not signed in" text instead of saying it's reconnecting (review of #121).
+        if (event.code === SIGNED_OUT) {
+          forgetPageKey();
+          window.location.reload();
+          return;
+        }
         setConnected(false);
         setFreshness(null);
         retry = window.setTimeout(connect, RECONNECT_MS);

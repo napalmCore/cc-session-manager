@@ -53,6 +53,7 @@ import {
 import { createAnnouncer } from "./announcer.js";
 import { type Freshness, useSnapshot } from "./useSnapshot.js";
 import { HistoryView, SearchView } from "./PastSessions.js";
+import { SignOut } from "./SignOut.js";
 import {
   ForkDialog,
   SendDialog,
@@ -74,6 +75,7 @@ const styles = cssClasses as Record<
   | "flagged"
   | "group"
   | "header"
+  | "headerButtons"
   | "tab"
   | "tabs"
   | "groupTitle"
@@ -925,17 +927,20 @@ export function App() {
         <h1 className={styles.title} tabIndex={-1}>
           Claude Code sessions
         </h1>
-        <Button
-          ref={newButton}
-          className={styles.notifyButton}
-          isDisabled={!signedIn}
-          onPress={() => {
-            opener.current = newButton.current;
-            setNewOpen(true);
-          }}
-        >
-          New session…
-        </Button>
+        <div className={styles.headerButtons}>
+          <Button
+            ref={newButton}
+            className={styles.notifyButton}
+            isDisabled={!signedIn}
+            onPress={() => {
+              opener.current = newButton.current;
+              setNewOpen(true);
+            }}
+          >
+            New session…
+          </Button>
+          <SignOut isDisabled={!signedIn} announce={announce} />
+        </div>
       </div>
       <ViewTabs view={view} />
       <div role="status" data-announcer className={styles.visuallyHidden}>

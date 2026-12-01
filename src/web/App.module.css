@@ -366,6 +366,12 @@
   gap: 0.5rem 1rem;
 }
 
+.headerButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
 .tabs {
   display: flex;
   flex-wrap: wrap;

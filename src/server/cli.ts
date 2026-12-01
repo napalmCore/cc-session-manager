@@ -2,6 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
+import { parseArgs } from "node:util";
 import { DEFAULT_PORT, POLL_INTERVAL_MS } from "../shared/constants.js";
 import { sessionKeys } from "../shared/notifications.js";
 import {
@@ -69,7 +70,12 @@ import {
 } from "./protect.js";
 import { toSessionView } from "./rules.js";
 import { parseSessions } from "./schema.js";
-import { HANDOVER_LINK_MS, PRINTED_LINK_MS, startServer } from "./server.js";
+import {
+  HANDOVER_LINK_MS,
+  PortInUseError,
+  PRINTED_LINK_MS,
+  startServer,
+} from "./server.js";
 import { checkPosixFolder, posixPlaces } from "./posix-folders.js";
 import { walkFromHere } from "./process-walk.js";
 import { createFileStore, dataDirectory, secureDataFolder } from "./store.js";
@@ -78,6 +84,38 @@ import { createSessionTracker, enrichWithFinished } from "./tracker.js";
 import { createTranscriptReader, transcriptExists } from "./transcripts.js";
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const USAGE = `Usage: cc-session-manager [--port <number>]
+
+  --port <number>    Run the dashboard on this port instead of ${String(DEFAULT_PORT)}.`;
+
+// Options (FR-50). Anything else is refused, so a typo doesn't start the tool unnoticed.
+let parsed;
+try {
+  parsed = parseArgs({
+    options: {
+      port: { type: "string" },
+      help: { type: "boolean", short: "h" },
+    },
+    strict: true,
+    allowPositionals: false,
+  }).values;
+} catch (error) {
+  console.error(`${(error as Error).message}\n\n${USAGE}`);
+  process.exit(1);
+}
+if (parsed.help === true) {
+  console.log(USAGE);
+  process.exit(0);
+}
+let port = DEFAULT_PORT;
+if (parsed.port !== undefined) {
+  port = /^\d{1,5}$/.test(parsed.port) ? Number(parsed.port) : 0;
+  if (port < 1024 || port > 65535) {
+    console.error(`--port needs a number from 1024 to 65535.\n\n${USAGE}`);
+    process.exit(1);
+  }
+}
 
 const programs = resolvePrograms();
 const dataFolder = dataDirectory();
@@ -138,6 +176,11 @@ const handOver = async (): Promise<boolean> => {
       console.log(
         `cc-session-manager is already running at http://127.0.0.1:${String(existing.port)}`,
       );
+      if (existing.port !== port) {
+        console.log(
+          `It keeps its port, so --port ${String(port)} applies the next time it starts.`,
+        );
+      }
       await openBrowser(link, {
         note: HANDOVER_LINK_NOTE,
         redirectFolder: dataFolder,
@@ -150,6 +193,9 @@ const handOver = async (): Promise<boolean> => {
   return false;
 };
 if (await handOver()) process.exit(0);
+// Kept in case its program is a dashboard that was too busy to answer, so the port error below
+// can say so and put its lock back (review of #121).
+const unanswered = readLock(dataFolder);
 removeStaleLock(dataFolder);
 // No dashboard is running, so every earlier link is dead, and so are their redirect files.
 sweepRedirectFiles(dataFolder, Infinity);
@@ -214,26 +260,51 @@ const search = createSearch({
   files: () => history.files(),
   describe: (ids) => history.describe(ids, poller.state().sessions),
 });
-const server = await startServer({
-  preferredPort: DEFAULT_PORT,
-  search,
-  onAction: (request) =>
-    actionsRef.current === undefined
-      ? Promise.resolve({ outcome: "unavailable", message: "Not ready yet." })
-      : actionsRef.current.handle(request),
-  handover: {
-    secret: handoverSecret,
-    onHandover: (handed) => {
-      for (const one of handed) protection.add(one);
-      if (lastSnapshot !== null) publish(lastSnapshot);
-      // The second start exits at once, so its redirect file is deleted here once its link
-      // has expired.
-      setTimeout(() => {
-        sweepRedirectFiles(dataFolder);
-      }, HANDOVER_LINK_MS + 1_000).unref();
+let server: Awaited<ReturnType<typeof startServer>>;
+try {
+  server = await startServer({
+    preferredPort: port,
+    search,
+    onAction: (request) =>
+      actionsRef.current === undefined
+        ? Promise.resolve({ outcome: "unavailable", message: "Not ready yet." })
+        : actionsRef.current.handle(request),
+    handover: {
+      secret: handoverSecret,
+      onHandover: (handed) => {
+        for (const one of handed) protection.add(one);
+        if (lastSnapshot !== null) publish(lastSnapshot);
+        // The second start exits at once, so its redirect file is deleted here once its link
+        // has expired.
+        setTimeout(() => {
+          sweepRedirectFiles(dataFolder);
+        }, HANDOVER_LINK_MS + 1_000).unref();
+      },
     },
-  },
-});
+  });
+} catch (error) {
+  if (!(error instanceof PortInUseError)) throw error;
+  if (
+    unanswered !== null &&
+    unanswered.port === port &&
+    processAlive(unanswered.pid)
+  ) {
+    try {
+      createLock(dataFolder, unanswered);
+    } catch {
+      // A later start finds no lock, and says the port is in use.
+    }
+    console.error(
+      `cc-session-manager seems to be running at http://127.0.0.1:${String(port)} but didn't answer. Wait a moment and start again, or stop it with Ctrl+C in its terminal. If no dashboard of yours is running, delete ${lockPath(dataFolder)} and start again.`,
+    );
+    process.exit(1);
+  }
+  // The tool doesn't move to another port, since an installed app only knows one (FR-50).
+  console.error(
+    `Port ${String(port)} is in use by another program, so cc-session-manager can't start. Close that program, or start with --port <number>. An app installed from the dashboard only works on the port it was installed from.`,
+  );
+  process.exit(1);
+}
 serverRef.current = server;
 
 const lock: InstanceLock = {
