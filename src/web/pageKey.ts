@@ -44,3 +44,16 @@ export function forgetPageKey(): void {
     // Nothing was kept.
   }
 }
+
+/**
+ * A sign-in link opened in another tab or window stores a new key. A window left open across a
+ * restart of the tool, such as the installed app, then reloads to use it, rather than trying to
+ * reconnect with the old one (FR-49, review of #121).
+ */
+export function followNewSignIn(): void {
+  window.addEventListener("storage", (event) => {
+    if (event.key !== STORAGE_KEY || event.newValue === null) return;
+    if (!KEY.test(event.newValue) || event.newValue === cached) return;
+    window.location.reload();
+  });
+}

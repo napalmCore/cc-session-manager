@@ -983,6 +983,7 @@ Requirements: FR-48, FR-49, FR-50, and C-26, in the 0.7.0 section of [requiremen
 
 - **Per run:** `sign-in.ts` holds the cookie secret and page key for the run, with `current` and `rotate`; nothing is saved (0034). The cookie check and the page-key check read it on each request, so a rotation takes effect at once. The cookie stays a session cookie, and its name still carries the port.
 - **Sign out everywhere:** `POST /api/sign-out` has the action routes' guards (cookie, `Host`, `Origin`, page key). It rotates the secret and key, deletes the cookie, and closes every WebSocket with code 1008. A page whose socket closes with 1008, or whose sign-out gets a 401, forgets its key and reloads, which shows the server's "Not signed in" text.
+- **A window left open:** a page listens for `storage` events, and reloads when another tab or window stores a different valid page key, so an app window left open across a restart picks up the sign-in the next link gives instead of trying to reconnect with the old key.
 - **Clearing the origin:** `/auth` sends `Clear-Site-Data: "storage"` with its redirect, which removes service workers and stored data another program on the port could have left. The page stores its key again from the fragment, and registers the real worker again.
 
 ### Installable

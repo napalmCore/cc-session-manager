@@ -298,6 +298,45 @@ test.describe("sign out everywhere (FR-48)", () => {
   });
 });
 
+test.describe("a window left open across a restart (FR-49)", () => {
+  test("reloads when another tab signs in with a new key", async ({
+    page,
+    context,
+  }) => {
+    await open(page);
+    const other = await context.newPage();
+    await other.goto(`http://127.0.0.1:${String(server.port)}/`);
+    await expect(other.getByRole("heading", { level: 1 })).toBeVisible();
+    const reloaded = page.waitForEvent("load");
+    // What the sign-in page stores after a new link, as the next run of the tool gives.
+    await other.evaluate(() => {
+      localStorage.setItem("cc-session-manager-page-key", "a".repeat(64));
+    });
+    await reloaded;
+  });
+
+  test("doesn't reload when another tab stores the same key", async ({
+    page,
+    context,
+  }) => {
+    await open(page);
+    let loads = 0;
+    page.on("load", () => {
+      loads += 1;
+    });
+    const other = await context.newPage();
+    await other.goto(`http://127.0.0.1:${String(server.port)}/`);
+    await expect(other.getByRole("heading", { level: 1 })).toBeVisible();
+    await other.evaluate(() => {
+      const key = localStorage.getItem("cc-session-manager-page-key") ?? "";
+      localStorage.setItem("cc-session-manager-page-key", key);
+      localStorage.removeItem("cc-session-manager-page-key");
+    });
+    await page.waitForTimeout(500);
+    expect(loads).toBe(0);
+  });
+});
+
 test.describe("another program on the port (0034)", () => {
   test("a passive service worker it left behind is cleared when the tool signs in", async ({
     page,
