@@ -329,8 +329,9 @@ test.describe("a window left open across a restart (FR-49)", () => {
     await expect(other.getByRole("heading", { level: 1 })).toBeVisible();
     await other.evaluate(() => {
       const key = localStorage.getItem("cc-session-manager-page-key") ?? "";
-      localStorage.setItem("cc-session-manager-page-key", key);
+      // As after Clear-Site-Data and a handover link in the same run: cleared, then the same key.
       localStorage.removeItem("cc-session-manager-page-key");
+      localStorage.setItem("cc-session-manager-page-key", key);
     });
     await page.waitForTimeout(500);
     expect(loads).toBe(0);
