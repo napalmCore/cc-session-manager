@@ -226,7 +226,9 @@ test.describe("installable app (FR-49)", () => {
       .locator('link[rel="manifest"]')
       .getAttribute("href");
     expect(href).toBe("/manifest.webmanifest");
-    const manifest = (await (await page.request.get(href ?? "")).json()) as {
+    const manifest = (await (
+      await page.request.get(new URL(href ?? "", page.url()).href)
+    ).json()) as {
       start_url: string;
       display: string;
       icons: unknown[];
