@@ -79,6 +79,26 @@ describe("nextEvents", () => {
     ]);
   });
 
+  it("names the session by its title or listed name (0033)", () => {
+    const titled = view(
+      { sessionId: "s1", kind: "interactive", status: "waiting" },
+      { title: "Fix login", name: "fix the login page please" },
+    );
+    expect(run(ok([busy()]), ok([titled]))[0]).toMatchObject({
+      name: "Fix login",
+      folder: "alpha",
+    });
+    const named = view({
+      sessionId: "s1",
+      kind: "interactive",
+      status: "waiting",
+      name: "api-refactor",
+    });
+    expect(run(ok([busy()]), ok([named]))[0]).toMatchObject({
+      name: "api-refactor",
+    });
+  });
+
   it("notifies for a session that first appears already needing the user", () => {
     expect(run(ok([]), ok([waiting("plan approval")]))).toHaveLength(1);
   });
@@ -226,7 +246,7 @@ describe("a background row whose sessionId appears between polls", () => {
 });
 
 describe("notificationContent", () => {
-  it("shows the folder and reason, never a session name", () => {
+  it("shows the folder and reason for a session with no name", () => {
     const content = notificationContent(
       [
         {
@@ -244,6 +264,25 @@ describe("notificationContent", () => {
       tag: "cc-session-manager-7",
       keys: ["s1"],
     });
+  });
+
+  it("shows the session's name before its folder (0033)", () => {
+    const content = notificationContent(
+      [
+        {
+          kind: "needs-you",
+          keys: ["s1"],
+          folder: "alpha",
+          name: "Fix login",
+          reason: "permission prompt",
+        },
+        { kind: "finished", keys: ["a"], folder: "beta", name: "Docs" },
+      ],
+      7,
+    );
+    expect(content?.body).toBe(
+      "Fix login (alpha): Waiting on a permission prompt\nDocs (beta): finished",
+    );
   });
 
   it("combines the events in one snapshot", () => {

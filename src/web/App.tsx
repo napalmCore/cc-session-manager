@@ -27,6 +27,7 @@ import {
   type SessionAction,
 } from "../shared/session-actions.js";
 import { groupSessions, pageTitle } from "../shared/session-groups.js";
+import { sessionName } from "../shared/session-name.js";
 import { ANSWER_IN_CLAUDE_CODE, waitingLabel } from "../shared/waiting.js";
 import {
   ESTIMATE_NOTE,
@@ -243,7 +244,9 @@ function UnlistedRow({
   return (
     <li className={styles.row} data-session-key={offer.key} tabIndex={-1}>
       <div className={styles.summary}>
-        <span className={styles.name}>{session.name ?? "Unnamed session"}</span>
+        <span className={styles.name}>
+          {sessionName(session) ?? "Unnamed session"}
+        </span>
         <span className={styles.visuallyHidden}>. </span>
         <span className={styles.status}>
           {offer.deleted ? "Deleted" : "No longer listed"}
@@ -320,7 +323,7 @@ function SessionList({
                     !{" "}
                   </span>
                 )}
-                {session.name ?? "Unnamed session"}
+                {sessionName(session) ?? "Unnamed session"}
               </span>
               {/* Punctuation for screen readers, outside the visible text (BUG-10). */}
               {/* The status itself says what a flagged row needs (FR-38), so no prefix. */}

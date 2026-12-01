@@ -368,3 +368,40 @@ describe("whether a past session's folder can be used (FR-33)", () => {
     expect(unknown.sessions[0]?.folderUsable).toBeUndefined();
   });
 });
+
+describe("session titles in History and search (0033)", () => {
+  const aiTitle = (title: string) => ({ type: "ai-title", aiTitle: title });
+  const customTitle = (title: string) => ({
+    type: "custom-title",
+    customTitle: title,
+  });
+
+  it("shows each session's title, preferring one the user set", async () => {
+    transcript("a", id(1), [header, user(T0), aiTitle("Generated")], T0 + 1000);
+    transcript(
+      "a",
+      id(2),
+      [header, user(T0), customTitle("Mine"), aiTitle("Generated")],
+      T0 + 2000,
+    );
+    transcript("a", id(3), [header, user(T0)], T0 + 3000);
+    const history = createHistory({ root, read: noUsage });
+
+    const page = await history.page(0, []);
+    const titles = new Map(
+      page.sessions.map((entry) => [entry.sessionId, entry.title]),
+    );
+
+    expect(titles.get(id(1))).toBe("Generated");
+    expect(titles.get(id(2))).toBe("Mine");
+    expect(titles.get(id(3))).toBeUndefined();
+    expect(JSON.stringify(page)).not.toContain("private");
+  });
+
+  it("gives search results their title", async () => {
+    transcript("a", id(1), [header, user(T0), aiTitle("Generated")]);
+    const history = createHistory({ root, read: noUsage });
+    const found = await history.describe([id(1)], []);
+    expect(found.get(id(1))?.title).toBe("Generated");
+  });
+});

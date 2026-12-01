@@ -1,4 +1,5 @@
 import type { SessionView } from "./protocol.js";
+import { sessionName } from "./session-name.js";
 import { waitingLabel } from "./waiting.js";
 
 function attentionKey(session: SessionView): string {
@@ -30,7 +31,7 @@ export function newAttentionMessage(
     })
     .map(
       (session) =>
-        `${session.name ?? "A session"}: ${waitingLabel(session.attentionReason)}.`,
+        `${sessionName(session) ?? "A session"}: ${waitingLabel(session.attentionReason)}.`,
     )
     .join(" ");
 }

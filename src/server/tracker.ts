@@ -37,6 +37,10 @@ export interface SessionTracker {
   readPlan: (current: SessionView[]) => ReadPlan;
   /** Takes what was read for finished sessions, before the next update saves it. */
   absorb: (results: ReadResult[]) => void;
+  /** Finished sessions with no title, such as those loaded after a restart (0033). */
+  untitled: () => string[];
+  /** Takes titles found for finished sessions. They're shown, but never saved (C-7). */
+  absorbTitles: (titles: Map<string, string>) => void;
 }
 
 export interface TrackerOptions {
@@ -59,6 +63,7 @@ function transcriptFields(
   if (session.lastActivityAt !== undefined) {
     fields.lastActivityAt = session.lastActivityAt;
   }
+  if (session.title !== undefined) fields.title = session.title;
   if (session.usage !== undefined) fields.usage = session.usage;
   return fields;
 }
@@ -108,6 +113,21 @@ function merged(
   return fields;
 }
 
+/**
+ * The records as the store would see them. Titles are left out, because the store never keeps
+ * them (C-7), so finding one doesn't cause a save.
+ */
+function serializeForStore(records: FinishedSession[]): string {
+  return JSON.stringify(
+    records.map((record) => {
+      if (record.title === undefined) return record;
+      const copy = { ...record };
+      delete copy.title;
+      return copy;
+    }),
+  );
+}
+
 function toFinishedInteractive(
   session: SessionView,
   finishedAt: number,
@@ -143,7 +163,7 @@ export function createSessionTracker({
   }
   let lastSaved = loaded.needsRewrite
     ? null
-    : JSON.stringify([...records.values()]);
+    : serializeForStore([...records.values()]);
   let running = new Map<string, SessionView>();
   // Finished sessions being read, so the reader can be told when each stops.
   let reading = new Set<string>();
@@ -241,6 +261,28 @@ export function createSessionTracker({
       }
     },
 
+    untitled() {
+      const ids: string[] = [];
+      for (const record of records.values()) {
+        if (record.title === undefined && record.sessionId !== undefined) {
+          ids.push(record.sessionId);
+        }
+      }
+      return ids;
+    },
+
+    absorbTitles(titles) {
+      for (const [key, record] of records) {
+        const title =
+          record.sessionId === undefined
+            ? undefined
+            : titles.get(record.sessionId);
+        if (title !== undefined && title !== record.title) {
+          records.set(key, { ...record, title });
+        }
+      }
+    },
+
     update(current) {
       retryLoad();
       const time = now();
@@ -287,7 +329,7 @@ export function createSessionTracker({
 
       const warnings = loaded.notice ? [loaded.notice] : [];
       const toSave = [...records.values()];
-      const serialized = JSON.stringify(toSave);
+      const serialized = serializeForStore(toSave);
       if (serialized !== lastSaved) {
         const problem = store.save(toSave);
         if (problem) warnings.push(problem);
@@ -308,6 +350,8 @@ export function createSessionTracker({
 export interface TranscriptReading {
   enrich: (current: SessionView[]) => Promise<EnrichResult>;
   forget: (sessionId: string) => void;
+  /** Titles of sessions read from their transcript's end only (0033). */
+  titles?: (sessionIds: string[]) => Promise<Map<string, string>>;
 }
 
 /**
@@ -332,6 +376,16 @@ export function enrichWithFinished(
         .filter((session) => session.finished)
         .map((before) => ({ before, after: read.get(before) ?? before })),
     );
+    if (reader.titles !== undefined) {
+      const untitled = tracker.untitled();
+      if (untitled.length > 0) {
+        try {
+          tracker.absorbTitles(await reader.titles(untitled));
+        } catch {
+          // Titles are tried again next poll; the sessions still show without them.
+        }
+      }
+    }
     return {
       sessions: current.map((session) => read.get(session) ?? session),
       warnings: result.warnings,

@@ -239,6 +239,24 @@ The NFR-9 review, by an independent agent on `7fc421f`, found no Critical or Hig
 | L39 | `$` and `%` in a New session name                     | Refused before Claude Code runs                                        | Passed for background starts; the verifier closed the interactive gap by calling the real launcher with stubbed launches |
 | L40 | Open and Resume's Windows Terminal plan               | The same as before iteration 6                                         | Passed, and the verifier agreed: identical on `7fc421f` and 0.4.1                                                        |
 
+## 0.6.0
+
+- **Status:** in progress. Decision 0033 covers session titles (#95), which are built and covered by unit and browser tests.
+- **Exit criteria:** every check below done or recorded as not run, no Critical or High bug open, and an independent agent's review of the change, including C-25, passed.
+
+### Requirements coverage
+
+| ID        | Automated                                                                                                                                                        | Live or manual check | Status  |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | ------- |
+| FR-47     | `transcripts` tests: order, cleaning, tail read, `titles` cache; `tracker`, `history`, `session-actions`, `announcements`, and `notifications` tests; `page` e2e | L41                  | Planned |
+| C-25, C-7 | `transcripts` tests: no other field from title lines, no title from other line types; `store` test: no title written                                             | Review               | Planned |
+
+### Live checks
+
+| ID  | Check                                                | Expected                                                                                                                                  | Result  |
+| --- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| L41 | Titles on a real session, before and after a restart | The row, History, and Search show the title Claude Code generated, or the one set with a rename, and keep it after the dashboard restarts | Not run |
+
 ## Performance
 
 One `claude agents --json --all` run used about 353 ms of CPU, averaged over 12 runs on an 8-core Windows PC on 2026-11-06. This excludes the shell wrapper and transcript reads. At the 3-second interval, that is about 10.5% of one core, or about 1.3% of the whole PC.

@@ -949,3 +949,28 @@ One job per system, on every pull request and push to `main`, with `fail-fast: f
 - **Browser tests:** the page on each system in CI, with End hidden and its note on macOS and Linux.
 - **Live checks:** recorded as not run on macOS and Linux until a machine is available. When one is: a real session's process names, including a `ClaudeCode.app` host; the first Automation prompt; Terminal opening in the folder, and the `&&` command in the user's shell; each Linux terminal, including `x-terminal-emulator` through the GNOME wrapper and a Konsole already open; an NFS or SMB folder, and one mounted over a local folder, being refused, with no Resume on its row; and Stop, Delete, and Send staying on for a start from a plain terminal, an SSH login, and `sudo -u`.
 - **Security review (NFR-9):** the new launches, the folder checks, and the walk, before release.
+
+## 0.6.0: session titles
+
+Requirements: FR-47 and C-25, in the 0.6.0 section of [requirements.md](requirements.md). Decision: [0033](decisions/0033-session-titles.md).
+
+### Where titles come from
+
+- **Transcript lines:** Claude Code writes `{"type":"ai-title","aiTitle":…}` and `{"type":"custom-title","customTitle":…}` into a session's main transcript, and writes them again as the session goes on, so the newest are near its end. Checked on the owner's transcripts by field names only: 2,073 `ai-title` lines and 28 `custom-title` lines across the 30 newest files.
+- **Allow-list:** the reader's line schema gains `type`, `customTitle`, and `aiTitle`. A title is taken only from a line containing its marker, `"type":"ai-title"` or `"type":"custom-title"`, and only when the parsed line's `type` matches, so the same words inside a message, which JSON escapes, never count (C-25).
+- **Order:** the newest `custom-title` wins, then the newest `ai-title`. While a transcript is still being counted from its start, each title falls back on its own to what's been read so far, so a title the user set earlier isn't hidden by a newer generated one at the end.
+- **Cleaning:** `cleanTitle` turns NFR-14's unsafe characters into spaces, joins white space, trims, and cuts to 120 characters with an ellipsis. An empty result is no title.
+
+### Where titles go
+
+- **Live sessions:** `enrich` adds `title` from the transcript metadata, beside branch, model, and last activity.
+- **Finished sessions:** the tracker keeps `title` with a record's other transcript fields while it's in memory. `serializeForStore` leaves titles out when deciding whether to save, so finding a title never causes a save, and the store's allow-list drops them anyway (C-7).
+- **After a restart:** records loaded from the store have no title. On each poll, `enrichWithFinished` asks the reader's new `titles` method for the records still without one. It reads the last 16 KB of each main transcript, then the last 256 KB if no title is there, and caches the result by size and modified time, keeping only the sessions asked about. A session whose transcript has gone, or has no title, shows as before.
+- **History and Search:** History's per-file cache reads the title from the end of each transcript with the same tail read, next to the last timestamp. History's reader, which reads a page's transcripts in full, replaces it when it finds one. Search's details come from History, so its results get the title too.
+- **The page:** `sessionName` picks the title, then the listed name. Rows in the main list show it; `sessionLabel`, used by the dialogs, says `"<title>" in <folder>`; announcements use it; notifications say `<title> (<folder>): <reason>`. History and Search rows show the title, and their labels say `"<title>" in <folder>`.
+
+### Testing approach
+
+- Unit tests: the reader's allow-list and order, cleaning, the tail read and its fallback, the `titles` cache, the tracker after a restart with no save, the store never writing a title, History and search details, labels, announcements, and notifications.
+- Browser tests: History and Search rows named by title, with their groups' accessible names.
+- A live check that a real session's row, History, and Search show the same title as Claude Code's own session list.

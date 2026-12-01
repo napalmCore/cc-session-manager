@@ -32,6 +32,14 @@ describe("newAttentionMessage", () => {
     ).toBe("api-refactor: Waiting on a permission prompt.");
   });
 
+  it("names a session by its title when it has one (0033)", () => {
+    expect(
+      newAttentionMessage(new Set(), [
+        { ...session("a", "pnpm build", "permission prompt"), title: "Fix CI" },
+      ]),
+    ).toBe("Fix CI: Waiting on a permission prompt.");
+  });
+
   it("announces a second session with no ID and no name separately (BUG-14)", () => {
     const anonymous = (cwd: string): SessionView => ({
       cwd,
