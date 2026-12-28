@@ -38,6 +38,34 @@ export function actionKey(session: SessionView): string | undefined {
 const isLiveInteractive = (session: SessionView) =>
   session.kind === "interactive" && !session.finished;
 
+/** What a session Claude Code or the main list still has is, for History and search (0035). */
+export type ListedAs = "running" | "background" | "finished";
+
+/** Undefined when none of them fits, so only Fork is offered. */
+export function listedAs(session: SessionView): ListedAs | undefined {
+  if (isLiveInteractive(session)) return "running";
+  if (session.kind === "background" && session.id !== undefined) {
+    return "background";
+  }
+  if (session.kind === "interactive") return "finished";
+  return undefined;
+}
+
+/** The action a past session offers beside Fork, matching what the server allows (0035). */
+export function pastAction(past: {
+  inList: boolean | null;
+  listedAs?: ListedAs;
+  folderUsable: boolean;
+}): "open" | "resume" | undefined {
+  // Open attaches from any folder, so it doesn't need the session's own.
+  if (past.listedAs === "background") return "open";
+  if (!past.folderUsable) return undefined;
+  if (past.listedAs === "finished") return "resume";
+  return past.listedAs === undefined && past.inList !== true
+    ? "resume"
+    : undefined;
+}
+
 export interface ActionContext {
   /** Why Stop, Delete, and End are off for every session, if they are (FR-22). */
   blocked: string | null;

@@ -258,7 +258,10 @@ const history = createHistory({
 // Search reads History's list of transcripts, only while a search runs (FR-36, C-16).
 const search = createSearch({
   files: () => history.files(),
-  describe: (ids) => history.describe(ids, poller.state().sessions),
+  describe: (ids) => {
+    const { sessions, hidden } = poller.state();
+    return history.describe(ids, sessions, hidden);
+  },
 });
 let server: Awaited<ReturnType<typeof startServer>>;
 try {
@@ -464,7 +467,7 @@ actionsRef.current = createActionTracker({
         : Promise.resolve(END_WINDOWS_ONLY),
   },
   isProtected: (session) => protection.isProtected(session),
-  history: (page, listing) => history.page(page, listing),
+  history: (page, listing, hidden) => history.page(page, listing, hidden),
   listFolders: createFolderPicker({
     driveType,
     // macOS and Linux have no drives: Browse starts from home, /, and local volumes (FR-44).

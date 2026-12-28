@@ -43,7 +43,7 @@ To use Stop, Delete, End, and Send on every session, start it from a normal term
 - After it stops, deletes, or ends a session, lists any programs that session left running, and can end them after you confirm.
 - Starts a new session, in the background with a prompt or in a new terminal, in any local folder, with an optional name.
 - Forks a session into a new one that starts from its conversation so far, leaving the original unchanged.
-- Shows a History of past sessions whose transcripts are still on this computer, with Resume and Fork.
+- Shows a History of past sessions whose transcripts are still on this computer, with Open or Resume, and Fork.
 - Searches your prompts and Claude's replies when you ask, and keeps nothing afterwards.
 - Sends a message to a background session that has finished, stopped, or failed and has no process, as its next turn.
 - Says what a waiting session waits for, such as a permission prompt or your answer, so you can answer it in Claude Code. The dashboard never answers prompts itself.

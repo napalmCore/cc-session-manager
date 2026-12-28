@@ -392,7 +392,12 @@ describe("details beside the results (FR-36)", () => {
         new Map(
           ids.map((sessionId) => [
             sessionId,
-            { folder: "C:\\work", lastActivityAt: 42, inList: false },
+            {
+              folder: "C:\\work",
+              lastActivityAt: 42,
+              inList: false,
+              listedAs: "background" as const,
+            },
           ]),
         ),
       ),
@@ -407,6 +412,7 @@ describe("details beside the results (FR-36)", () => {
       folder: "C:\\work",
       lastActivityAt: 42,
       inList: false,
+      listedAs: "background",
     });
 
     const failing = createSearch({

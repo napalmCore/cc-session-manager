@@ -9,6 +9,8 @@ import {
   availableActions,
   canEndLeftovers,
   leftoverOffer,
+  listedAs,
+  pastAction,
   programLines,
   readReply,
   sessionLabel,
@@ -35,6 +37,35 @@ const ended = () =>
     ...view({ sessionId: SESSION_ID, kind: "interactive", status: "idle" }),
     finished: true,
   }) as const;
+
+describe("History and search results (0035)", () => {
+  it("says what a listed session is", () => {
+    expect(listedAs(live(4321))).toBe("running");
+    expect(listedAs(ended())).toBe("finished");
+    expect(listedAs(background())).toBe("background");
+    expect(listedAs(background("done"))).toBe("background");
+    // Without a short ID it can't be opened.
+    expect(
+      listedAs(view({ sessionId: SESSION_ID, kind: "background" })),
+    ).toBeUndefined();
+  });
+
+  it.each([
+    ["not listed", { inList: false }, "resume"],
+    ["with no details", { inList: null }, "resume"],
+    ["finished", { inList: true, listedAs: "finished" }, "resume"],
+    ["running", { inList: true, listedAs: "running" }, undefined],
+    ["background", { inList: true, listedAs: "background" }, "open"],
+    ["hidden background", { inList: false, listedAs: "background" }, "open"],
+    ["listed, of an unknown kind", { inList: true }, undefined],
+  ] as const)("offers the right action for one %s", (_label, past, action) => {
+    expect(pastAction({ ...past, folderUsable: true })).toBe(action);
+    // Only Open works without the session's folder.
+    expect(pastAction({ ...past, folderUsable: false })).toBe(
+      action === "open" ? "open" : undefined,
+    );
+  });
+});
 
 describe("availableActions", () => {
   it("offers Open, Stop, and Delete for a background session", () => {

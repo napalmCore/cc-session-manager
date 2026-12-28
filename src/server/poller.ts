@@ -63,6 +63,8 @@ export function runClaudeAgents(
   });
 }
 
+const keyOf = (session: SessionView) => session.sessionId ?? session.id;
+
 export interface PollerOptions {
   run: () => Promise<string>;
   intervalMs: number;
@@ -91,6 +93,7 @@ export function createPoller({
   let timer: NodeJS.Timeout | undefined;
   let running = false;
   let sessions: SessionView[] = [];
+  let hidden: SessionView[] = [];
   let warnings: string[] = [];
   let lastSuccessAt: number | null = null;
   let lastPollFailed = false;
@@ -129,6 +132,11 @@ export function createPoller({
         warnings: [],
       };
       sessions = tracked.sessions;
+      const shown = new Set(sessions.map(keyOf));
+      hidden = enriched.sessions.filter((session) => {
+        const key = keyOf(session);
+        return key !== undefined && !shown.has(key);
+      });
       warnings = [
         ...parsed.warnings,
         ...enriched.warnings,
@@ -159,7 +167,7 @@ export function createPoller({
       clearTimeout(timer);
     },
     state() {
-      return { sessions, lastSuccessAt, lastPollFailed };
+      return { sessions, hidden, lastSuccessAt, lastPollFailed };
     },
   };
 }

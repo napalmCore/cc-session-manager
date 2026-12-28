@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { setImmediate as nextTurn } from "node:timers/promises";
+import type { ListedAs } from "../shared/session-actions.js";
 
 /** Query length after trimming (0025). */
 export const MIN_QUERY = 2;
@@ -33,6 +34,8 @@ export interface SearchHit {
   title?: string;
   lastActivityAt?: number | null;
   inList?: boolean;
+  /** What the session is, when it's still listed (0035). */
+  listedAs?: ListedAs;
   folderUsable?: boolean;
 }
 
@@ -42,6 +45,7 @@ export interface SearchDetails {
   title?: string;
   lastActivityAt: number | null;
   inList: boolean;
+  listedAs?: ListedAs;
   folderUsable?: boolean;
 }
 
@@ -389,6 +393,7 @@ export function createSearch(options: SearchOptions) {
           if (found.title !== undefined) hit.title = found.title;
           hit.lastActivityAt = found.lastActivityAt;
           hit.inList = found.inList;
+          if (found.listedAs !== undefined) hit.listedAs = found.listedAs;
           if (found.folderUsable !== undefined)
             hit.folderUsable = found.folderUsable;
         }
