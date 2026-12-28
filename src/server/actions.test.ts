@@ -114,6 +114,36 @@ function setup(options: {
   };
 }
 
+describe("a session only History still shows (0035)", () => {
+  const hidden = { ...background(), finished: true };
+
+  it("opens by its session ID or short ID", async () => {
+    const { tracker, executors } = setup({
+      listing: [],
+      state: { hidden: [hidden] },
+    });
+    const key = hidden.sessionId ?? "";
+    expect((await tracker.handle({ action: "open", key })).outcome).toBe(
+      "started",
+    );
+    expect(executors.open).toHaveBeenCalledWith(hidden);
+    expect(
+      (await tracker.handle({ action: "open", key: "abcd1234" })).outcome,
+    ).toBe("started");
+  });
+
+  it.each(["stop", "delete"] as const)("refuses %s", async (action) => {
+    const { tracker, executors } = setup({
+      listing: [],
+      state: { hidden: [hidden] },
+    });
+    expect((await tracker.handle({ action, key: "abcd1234" })).outcome).toBe(
+      "refused",
+    );
+    expect(executors[action]).not.toHaveBeenCalled();
+  });
+});
+
 describe("validation", () => {
   it.each([
     ["an unknown action", { action: "format", key: "abcd1234" }],

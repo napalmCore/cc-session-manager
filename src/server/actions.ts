@@ -118,6 +118,11 @@ export interface LeftoverHooks {
 
 export interface ListingState {
   sessions: SessionView[];
+  /**
+   * Sessions Claude Code still lists that the main list no longer shows, because they finished
+   * over 24 hours ago. Only History, search, and Open use them (0035).
+   */
+  hidden?: SessionView[];
   /** When the latest successful poll started, so its listing is at least this recent. */
   lastSuccessAt: number | null;
   lastPollFailed: boolean;
@@ -151,7 +156,11 @@ export interface ActionTrackerOptions {
   /** Lists a folder for Browse (FR-32). */
   listFolders?: (folder: string | undefined) => Promise<FolderListing>;
   /** Reads a page of History (FR-35). */
-  history?: (page: number, listing: SessionView[]) => Promise<HistoryPage>;
+  history?: (
+    page: number,
+    listing: SessionView[],
+    hidden: SessionView[],
+  ) => Promise<HistoryPage>;
   /** Sends a message to a session that isn't running (FR-37). */
   send?: (request: SendRequest, target: SendTarget) => Promise<ActionResult>;
   /** Send's own checks, run before its fresh listing (L-1). */
@@ -527,10 +536,8 @@ export function createActionTracker(options: ActionTrackerOptions) {
         return { outcome: "unavailable", message: "Not available yet." };
       }
       try {
-        const page = await options.history(
-          request.page ?? 0,
-          options.listing().sessions,
-        );
+        const { sessions, hidden = [] } = options.listing();
+        const page = await options.history(request.page ?? 0, sessions, hidden);
         return {
           outcome: "succeeded",
           message: "History read.",
@@ -554,7 +561,10 @@ export function createActionTracker(options: ActionTrackerOptions) {
     if (action === "endLeftovers") return endLeftovers(key);
 
     const state = options.listing();
-    const session = findSession(state.sessions, key);
+    // Open changes nothing, so it also takes a session only History still shows (0035).
+    const session =
+      findSession(state.sessions, key) ??
+      (action === "open" ? findSession(state.hidden ?? [], key) : undefined);
     if (session === undefined) {
       if (action === "resume" && isValidSessionId(key)) {
         return resumeFromHistory(key);

@@ -137,6 +137,44 @@ describe("History pages (FR-35)", () => {
     expect((await history.page(0, listing)).sessions[0]?.inList).toBe(true);
   });
 
+  it("says what a listed session is, on a page and in search details (0035)", async () => {
+    for (const n of [1, 2, 3, 4, 5]) transcript("p", id(n), [user(T0)]);
+    const view = (n: number, fields: Partial<SessionView>): SessionView => ({
+      sessionId: id(n),
+      needsAttention: false,
+      attentionReason: null,
+      finished: false,
+      statusLabel: "",
+      ...fields,
+    });
+    const listing = [
+      view(1, { kind: "interactive" }),
+      view(2, { kind: "interactive", finished: true }),
+      // Listed twice, once running: it must never be offered Resume.
+      view(4, { kind: "interactive", finished: true }),
+      view(4, { kind: "interactive" }),
+    ];
+    const hidden = [
+      view(3, { kind: "background", id: "abcd1234", finished: true }),
+    ];
+    const expected = new Map([
+      [id(1), [true, "running"]],
+      [id(2), [true, "finished"]],
+      [id(3), [false, "background"]],
+      [id(4), [true, "running"]],
+      [id(5), [false, undefined]],
+    ]);
+    const history = createHistory({ root, read: noUsage });
+    const { sessions } = await history.page(0, listing, hidden);
+    expect(
+      new Map(sessions.map((e) => [e.sessionId, [e.inList, e.listedAs]])),
+    ).toEqual(expected);
+    const found = await history.describe([...expected.keys()], listing, hidden);
+    expect(
+      new Map([...found].map(([key, e]) => [key, [e.inList, e.listedAs]])),
+    ).toEqual(expected);
+  });
+
   it("adds branch, model, activity, and usage from the reader, and survives its failure", async () => {
     transcript("p", id(1), [user(T0)]);
     const read = vi.fn<UsageReader>((sessions) =>

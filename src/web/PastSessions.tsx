@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Input, Label, SearchField } from "react-aria-components";
 import { formatDuration } from "../shared/format.js";
-import type { ActionReply } from "../shared/session-actions.js";
+import {
+  ACTION_LABELS,
+  pastAction,
+  PENDING_LABELS,
+  type ActionReply,
+  type ListedAs,
+} from "../shared/session-actions.js";
 import { folderName } from "../shared/notifications.js";
 import { sessionUsageLines } from "../shared/usage-summary.js";
 import cssClasses from "./App.module.css";
@@ -69,12 +75,13 @@ interface PastActionProps {
   onFork: (target: ForkTargetView, from: HTMLElement | null) => void;
 }
 
-/** Resume and Fork for a session found in History or search (FR-35, FR-36). */
+/** Open or Resume, and Fork, for a session found in History or search (FR-35, FR-36, 0035). */
 function PastActions({
   sessionId,
   label,
   folder,
   inList,
+  listedAs,
   folderUsable,
   props,
 }: {
@@ -82,66 +89,83 @@ function PastActions({
   label: string;
   folder: string | null;
   inList: boolean | null;
+  listedAs: ListedAs | undefined;
   folderUsable: boolean;
   props: PastActionProps;
 }) {
   const [pending, setPending] = useState(false);
-  const [result, setResult] = useState<ActionReply | null>(null);
+  const [result, setResult] = useState<{
+    did: string;
+    reply: ActionReply;
+  } | null>(null);
   const forkButton = useRef<HTMLButtonElement>(null);
-  if (!folderUsable) {
-    return (
-      <p className={styles.note}>
-        Its folder is gone or isn&apos;t on a local drive, so it can&apos;t be
-        resumed or forked from here.
-      </p>
-    );
-  }
+  const action = pastAction({
+    inList,
+    folderUsable,
+    ...(listedAs === undefined ? {} : { listedAs }),
+  });
   return (
     <>
-      <div
-        role="group"
-        aria-label={`Actions for ${label}`}
-        className={styles.actions}
-      >
-        {inList !== true && (
-          <Button
-            data-action="resume"
-            className={styles.button}
-            isPending={pending}
-            onPress={() => {
-              setPending(true);
-              void postAction({ action: "resume", key: sessionId }).then(
-                ({ reply }) => {
-                  setPending(false);
-                  setResult(reply);
-                  props.announce(`Resume, ${label}: ${reply.message}`);
-                },
-              );
-            }}
-          >
-            {pending ? "Resuming…" : "Resume"}
-          </Button>
-        )}
-        <Button
-          ref={forkButton}
-          data-action="fork"
-          className={styles.button}
-          isDisabled={pending}
-          onPress={() => {
-            props.onFork({ key: sessionId, label, folder }, forkButton.current);
-          }}
+      {(action !== undefined || folderUsable) && (
+        <div
+          role="group"
+          aria-label={`Actions for ${label}`}
+          className={styles.actions}
         >
-          Fork…
-        </Button>
-      </div>
+          {action !== undefined && (
+            <Button
+              data-action={action}
+              className={styles.button}
+              isPending={pending}
+              onPress={() => {
+                const did = ACTION_LABELS[action];
+                setPending(true);
+                void postAction({ action, key: sessionId }).then(
+                  ({ reply }) => {
+                    setPending(false);
+                    setResult({ did, reply });
+                    props.announce(`${did}, ${label}: ${reply.message}`);
+                  },
+                );
+              }}
+            >
+              {pending ? PENDING_LABELS[action] : ACTION_LABELS[action]}
+            </Button>
+          )}
+          {folderUsable && (
+            <Button
+              ref={forkButton}
+              data-action="fork"
+              className={styles.button}
+              isDisabled={pending}
+              onPress={() => {
+                props.onFork(
+                  { key: sessionId, label, folder },
+                  forkButton.current,
+                );
+              }}
+            >
+              Fork…
+            </Button>
+          )}
+        </div>
+      )}
+      {!folderUsable && (
+        <p className={styles.note}>
+          Its folder is gone or isn&apos;t on a local drive, so it can&apos;t be{" "}
+          {action === "open" ? "forked" : "resumed or forked"} from here.
+        </p>
+      )}
       {inList === true && (
         <p className={styles.note}>
-          Also in the session list, where it can be resumed.
+          Also in the session list.
+          {listedAs === "running" &&
+            " It's still running, so it can't be resumed."}
         </p>
       )}
       {result !== null && (
-        <p className={styles.result} data-outcome={result.outcome}>
-          Resume: {result.message}
+        <p className={styles.result} data-outcome={result.reply.outcome}>
+          {result.did}: {result.reply.message}
         </p>
       )}
     </>
@@ -283,6 +307,7 @@ export function HistoryView(props: PastActionProps & { now: number }) {
                   label={label}
                   folder={entry.folder}
                   inList={entry.inList}
+                  listedAs={entry.listedAs}
                   folderUsable={entry.folderUsable}
                   props={props}
                 />
@@ -553,6 +578,7 @@ function SearchHitRow({
         label={label}
         folder={hit.folder}
         inList={hit.inList}
+        listedAs={hit.listedAs}
         folderUsable={hit.folderUsable}
         props={props}
       />

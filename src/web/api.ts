@@ -3,6 +3,7 @@ import {
   readReply,
   UNREACHABLE,
   type ActionReply,
+  type ListedAs,
 } from "../shared/session-actions.js";
 import { readPageKey } from "./pageKey.js";
 
@@ -55,6 +56,12 @@ export async function postAction(
 
 export type SessionKind = "background" | "interactive";
 
+function readListedAs(value: unknown): { listedAs?: ListedAs } {
+  return value === "running" || value === "background" || value === "finished"
+    ? { listedAs: value }
+    : {};
+}
+
 /** One past session in History (FR-35). */
 export interface HistoryEntryView {
   sessionId: string;
@@ -67,6 +74,8 @@ export interface HistoryEntryView {
   model?: string;
   usage?: SessionUsage;
   inList: boolean;
+  /** What the session is, when it's still listed (0035). */
+  listedAs?: ListedAs;
   /** False when the folder is gone or not local, so Resume and Fork aren't offered. */
   folderUsable: boolean;
 }
@@ -103,6 +112,7 @@ export function readHistoryPage(data: unknown): HistoryPageView | null {
           ? { usage: entry.usage as unknown as SessionUsage }
           : {}),
         inList: entry.inList === true,
+        ...readListedAs(entry.listedAs),
         // Unknown counts as usable: the server still checks the folder and refuses if it's gone.
         folderUsable: entry.folderUsable !== false,
       },
@@ -144,6 +154,7 @@ export interface SearchHitView {
   lastActivityAt: number | null;
   /** Unknown when History had no details for it. */
   inList: boolean | null;
+  listedAs?: ListedAs;
   folderUsable: boolean;
 }
 
@@ -185,6 +196,7 @@ export function readSearchStatus(data: unknown): SearchStatusView {
           : {}),
         lastActivityAt: numberOrNull(hit.lastActivityAt),
         inList: typeof hit.inList === "boolean" ? hit.inList : null,
+        ...readListedAs(hit.listedAs),
         folderUsable: hit.folderUsable !== false,
       },
     ];

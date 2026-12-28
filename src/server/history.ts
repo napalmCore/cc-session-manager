@@ -1,6 +1,8 @@
 import { lstat, open, readdir } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { SessionUsage, SessionView } from "../shared/protocol.js";
+import { listedAs, type ListedAs } from "../shared/session-actions.js";
+import type { SearchDetails } from "./search.js";
 import {
   claudeProjectsDirectory,
   isValidSessionId,
@@ -32,8 +34,13 @@ export interface HistoryEntry {
   gitBranch?: string;
   model?: string;
   usage?: SessionUsage;
-  /** True when Claude Code still lists the session, so it's also in the main list. */
+  /** True when the session is also in the main list. */
   inList: boolean;
+  /**
+   * What the session is, when the main list has it or Claude Code still lists it, which decides
+   * whether Open or Resume is offered (0035).
+   */
+  listedAs?: ListedAs;
   /**
    * False when the folder is gone or isn't on a local drive, so Resume and Fork aren't offered
    * (FR-33). Absent when it couldn't be checked.
@@ -46,6 +53,30 @@ export interface HistoryPage {
   pages: number;
   total: number;
   sessions: HistoryEntry[];
+}
+
+type Listed = Pick<HistoryEntry, "inList" | "listedAs">;
+
+/** Looks up where a session is listed: the main list first, then what it no longer shows. */
+function listedLookup(
+  listing: SessionView[],
+  hidden: SessionView[],
+): (sessionId: string) => Listed {
+  const found = new Map<string, Listed>();
+  const add = (session: SessionView, inList: boolean) => {
+    const { sessionId } = session;
+    if (sessionId === undefined) return;
+    const as = listedAs(session);
+    // A session listed twice counts as running if either is, so it's never resumed twice (C-9).
+    if (found.has(sessionId) && as !== "running") return;
+    found.set(sessionId, {
+      inList: inList || found.get(sessionId)?.inList === true,
+      ...(as === undefined ? {} : { listedAs: as }),
+    });
+  };
+  for (const session of listing) add(session, true);
+  for (const session of hidden) add(session, false);
+  return (sessionId) => found.get(sessionId) ?? { inList: false };
 }
 
 interface TranscriptFile {
@@ -320,7 +351,7 @@ export function createHistory(options: HistoryOptions) {
     return indexed;
   };
 
-  const entryOf = (file: Indexed, listedIds: Set<string>): HistoryEntry => {
+  const entryOf = (file: Indexed, listed: Listed): HistoryEntry => {
     const lastActivityAt = file.known.lastTimestamp ?? Math.round(file.mtimeMs);
     return {
       sessionId: file.sessionId,
@@ -332,7 +363,7 @@ export function createHistory(options: HistoryOptions) {
         lastActivityAt,
       ),
       lastActivityAt,
-      inList: listedIds.has(file.sessionId),
+      ...listed,
     };
   };
 
@@ -354,7 +385,11 @@ export function createHistory(options: HistoryOptions) {
      * and not counted. The page's usage is read within the reader's budget, so it may still be
      * counting.
      */
-    page(page: number, listing: SessionView[]): Promise<HistoryPage> {
+    page(
+      page: number,
+      listing: SessionView[],
+      hidden: SessionView[] = [],
+    ): Promise<HistoryPage> {
       return inTurn(async () => {
         const all = await index();
         const total = all.length;
@@ -364,12 +399,10 @@ export function createHistory(options: HistoryOptions) {
           at * HISTORY_PAGE_SIZE,
           (at + 1) * HISTORY_PAGE_SIZE,
         );
-        const listedIds = new Set(
-          listing
-            .map((session) => session.sessionId)
-            .filter((id) => id !== undefined),
+        const listed = listedLookup(listing, hidden);
+        const entries = slice.map((file) =>
+          entryOf(file, listed(file.sessionId)),
         );
-        const entries = slice.map((file) => entryOf(file, listedIds));
         // Each distinct folder is checked once a page.
         const checks = new Map<string | null, Promise<boolean | undefined>>();
         for (const entry of entries) {
@@ -425,35 +458,12 @@ export function createHistory(options: HistoryOptions) {
     describe(
       sessionIds: string[],
       listing: SessionView[],
-    ): Promise<
-      Map<
-        string,
-        {
-          folder: string | null;
-          title?: string;
-          lastActivityAt: number | null;
-          inList: boolean;
-          folderUsable?: boolean;
-        }
-      >
-    > {
+      hidden: SessionView[] = [],
+    ): Promise<Map<string, SearchDetails>> {
       return inTurn(async () => {
         const wanted = new Set(sessionIds.filter(isValidSessionId));
-        const listedIds = new Set(
-          listing
-            .map((session) => session.sessionId)
-            .filter((id) => id !== undefined),
-        );
-        const found = new Map<
-          string,
-          {
-            folder: string | null;
-            title?: string;
-            lastActivityAt: number | null;
-            inList: boolean;
-            folderUsable?: boolean;
-          }
-        >();
+        const listed = listedLookup(listing, hidden);
+        const found = new Map<string, SearchDetails>();
         for (const file of await listFiles()) {
           if (!wanted.has(file.sessionId)) continue;
           const info = await knownOf(file);
@@ -463,7 +473,7 @@ export function createHistory(options: HistoryOptions) {
             folder: info.folder,
             ...(info.title === undefined ? {} : { title: info.title }),
             lastActivityAt: info.lastTimestamp ?? Math.round(file.mtimeMs),
-            inList: listedIds.has(file.sessionId),
+            ...listed(file.sessionId),
             ...(usable === undefined ? {} : { folderUsable: usable }),
           });
         }
@@ -483,7 +493,7 @@ export function createHistory(options: HistoryOptions) {
         if (info === null || info.firstTimestamp === null) return null;
         return entryOf(
           { ...file, known: { ...info, firstTimestamp: info.firstTimestamp } },
-          new Set(),
+          { inList: false },
         );
       });
     },

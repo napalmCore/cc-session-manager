@@ -441,6 +441,7 @@ describe("createPoller", () => {
     const poller = createPoller({ run, intervalMs: 10, onSnapshot: vi.fn() });
     expect(poller.state()).toEqual({
       sessions: [],
+      hidden: [],
       lastSuccessAt: null,
       lastPollFailed: false,
     });
@@ -458,6 +459,36 @@ describe("createPoller", () => {
     expect(afterFailure.lastPollFailed).toBe(true);
     expect(afterFailure.lastSuccessAt).toBe(afterSuccess.lastSuccessAt);
     expect(afterFailure.sessions).toHaveLength(1);
+  });
+
+  it("keeps apart the sessions Claude Code lists that the main list doesn't show (0035)", async () => {
+    const listed = (id: string) => ({
+      cwd: "C:/a",
+      kind: "background",
+      startedAt: 1,
+      state: "done",
+      id,
+    });
+    const onSnapshot = vi.fn<(snapshot: Snapshot) => void>();
+    const poller = createPoller({
+      run: () =>
+        Promise.resolve(
+          JSON.stringify([listed("abcd1234"), listed("abcd5678")]),
+        ),
+      intervalMs: 10,
+      onSnapshot,
+      track: (current) => ({
+        sessions: current.filter((session) => session.id === "abcd1234"),
+        warnings: [],
+      }),
+    });
+    poller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    poller.stop();
+    const state = poller.state();
+    expect(state.sessions.map((session) => session.id)).toEqual(["abcd1234"]);
+    expect(state.hidden?.map((session) => session.id)).toEqual(["abcd5678"]);
+    expect(JSON.stringify(onSnapshot.mock.calls)).not.toContain("abcd5678");
   });
 
   it("only reports a snapshot when something changed", async () => {

@@ -4,6 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { resolve } from "node:path";
 import { toSessionView } from "../../src/server/rules.js";
 import type { ActionRequest, ActionResult } from "../../src/server/actions.js";
+import type { HistoryEntry } from "../../src/server/history.js";
 import type { Search, SearchStatus } from "../../src/server/search.js";
 import { startServer, type RunningServer } from "../../src/server/server.js";
 import type { SessionView, Snapshot } from "../../src/shared/protocol.js";
@@ -91,6 +92,7 @@ function historyReply(page = 0, pages = 2): ActionResult {
           startedAt: now - 3 * HOUR,
           lastActivityAt: now - 2 * HOUR,
           inList: true,
+          listedAs: "running",
         },
       ],
     },
@@ -344,7 +346,7 @@ test.describe("Fork (FR-33)", () => {
 });
 
 test.describe("History (FR-35)", () => {
-  test("lists past sessions with Resume and Fork, pages, and leaves Resume to the list for listed ones", async ({
+  test("lists past sessions with Resume and Fork, pages, and offers no Resume for a running one", async ({
     page,
   }) => {
     await open(page);
@@ -363,7 +365,9 @@ test.describe("History (FR-35)", () => {
     await expect(past.getByRole("button")).toHaveText(["Resume", "Fork…"]);
     await expect(listed.getByRole("button")).toHaveText(["Fork…"]);
     await expect(
-      page.getByText("Also in the session list, where it can be resumed."),
+      page.getByText(
+        "Also in the session list. It's still running, so it can't be resumed.",
+      ),
     ).toBeVisible();
 
     await past.getByRole("button", { name: "Resume" }).click();
@@ -385,6 +389,64 @@ test.describe("History (FR-35)", () => {
     await expect(
       page.getByRole("heading", { name: "History (52)" }),
     ).toBeFocused();
+  });
+});
+
+test.describe("what a listed session offers in History (0035)", () => {
+  const show = (fields: Partial<HistoryEntry>) => {
+    const base = historyReply(0, 1);
+    reply = (request) =>
+      request.action === "history" && base.history !== undefined
+        ? {
+            ...base,
+            history: {
+              ...base.history,
+              sessions: base.history.sessions
+                .slice(1)
+                .map((entry) => ({ ...entry, ...fields })),
+            },
+          }
+        : { outcome: "started", message: "Terminal started." };
+  };
+
+  test("Open and Fork for a background session the main list no longer shows", async ({
+    page,
+  }) => {
+    show({ inList: false, listedAs: "background" });
+    await open(page);
+    await views(page).getByRole("link", { name: "History" }).click();
+    const row = page.getByRole("group", { name: /"Tidy the sample"/ });
+    await expect(row.getByRole("button")).toHaveText(["Open", "Fork…"]);
+    await expect(page.getByText("Also in the session list")).toHaveCount(0);
+    await row.getByRole("button", { name: "Open" }).click();
+    await expect(page.getByText("Open: Terminal started.")).toBeVisible();
+    expect(requests.at(-1)).toEqual({ action: "open", key: LISTED_PAST_ID });
+  });
+
+  test("only Open for a background session whose folder has gone", async ({
+    page,
+  }) => {
+    show({ inList: false, listedAs: "background", folderUsable: false });
+    await open(page);
+    await views(page).getByRole("link", { name: "History" }).click();
+    const row = page.getByRole("group", { name: /"Tidy the sample"/ });
+    await expect(row.getByRole("button")).toHaveText(["Open"]);
+    await expect(
+      page.getByText("so it can't be forked from here."),
+    ).toBeVisible();
+  });
+
+  test("Resume and Fork for a finished session that's also in the list", async ({
+    page,
+  }) => {
+    show({ listedAs: "finished" });
+    await open(page);
+    await views(page).getByRole("link", { name: "History" }).click();
+    const row = page.getByRole("group", { name: /"Tidy the sample"/ });
+    await expect(row.getByRole("button")).toHaveText(["Resume", "Fork…"]);
+    await expect(
+      page.getByText("Also in the session list.", { exact: true }),
+    ).toBeVisible();
   });
 });
 
