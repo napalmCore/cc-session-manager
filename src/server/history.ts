@@ -467,9 +467,10 @@ export function createHistory(options: HistoryOptions) {
 
   /** The conversation a transcript was cleared from, reading only its start, once (0036). */
   const linkOf = async (entry: TranscriptFile): Promise<string | undefined> => {
-    const hit = known.get(entry.file) ?? links.get(entry.file);
-    if (hit?.size === entry.size && hit.mtimeMs === entry.mtimeMs) {
-      return hit.clearedFrom;
+    for (const hit of [known.get(entry.file), links.get(entry.file)]) {
+      if (hit?.size === entry.size && hit.mtimeMs === entry.mtimeMs) {
+        return hit.clearedFrom;
+      }
     }
     try {
       const { clearedFrom } = await readHead(entry.file);

@@ -525,12 +525,15 @@ export function createActionTracker(options: ActionTrackerOptions) {
       }
       // A background row's session ID can appear a poll after the row does, so a session
       // listed in the same folder without one, or a transcript still being written, may be this
-      // one, still running (C-9).
+      // one, still running (C-9). So may a session that was listed under it and now has no ID.
       const sameFolder = (cwd: string | undefined) =>
         cwd !== undefined && cwd.toLowerCase() === folder.toLowerCase();
       if (
         fresh.some(
-          (other) => other.sessionId === undefined && sameFolder(other.cwd),
+          (other) =>
+            other.sessionId === undefined &&
+            (sameFolder(other.cwd) ||
+              (other.id !== undefined && held.has(other.id))),
         )
       ) {
         return refused(
