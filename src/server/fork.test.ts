@@ -166,6 +166,7 @@ function tracker(options: {
   transcriptExists?: (id: string) => Promise<boolean>;
   lastActivity?: (id: string) => Promise<number | null>;
   stale?: boolean;
+  wasCleared?: (id: string, listing: SessionView[]) => Promise<boolean>;
   fork?: (
     request: ForkRequest,
     target: { sessionId: string; folder: string },
@@ -199,6 +200,9 @@ function tracker(options: {
     historyFolder: options.historyFolder ?? (() => Promise.resolve(null)),
     transcriptExists: options.transcriptExists ?? (() => Promise.resolve(true)),
     lastActivity: options.lastActivity ?? (() => Promise.resolve(0)),
+    ...(options.wasCleared === undefined
+      ? {}
+      : { wasCleared: options.wasCleared }),
   });
   return { t, fork, resume };
 }
@@ -328,6 +332,68 @@ describe("Resume from History (FR-35, FR-14, C-9)", () => {
       "refused",
     );
     expect(resume).not.toHaveBeenCalled();
+  });
+
+  describe("a conversation a background session left with /clear (0036)", () => {
+    const job = (pid?: number) =>
+      toSessionView({
+        id: "abcd1234",
+        sessionId: PAST_ID,
+        kind: "background",
+        state: "done",
+        cwd: "C:\\work\\past",
+        ...(pid === undefined ? {} : { pid }),
+      });
+    const terminal = toSessionView({
+      sessionId: PAST_ID,
+      kind: "interactive",
+      status: "idle",
+      pid: 9,
+    });
+    const attempt = async (options: {
+      listing?: SessionView[];
+      fresh?: SessionView[];
+      wasCleared?: () => Promise<boolean>;
+    }) => {
+      const { t, resume } = tracker({
+        historyFolder: () => Promise.resolve("C:\\work\\past"),
+        wasCleared: () => Promise.resolve(true),
+        ...options,
+      });
+      const { outcome } = await t.handle({ action: "resume", key: PAST_ID });
+      expect(resume).toHaveBeenCalledTimes(outcome === "started" ? 1 : 0);
+      return outcome;
+    };
+
+    it("resumes it while that session, listed or hidden, has no process", async () => {
+      expect(await attempt({ listing: [job()] })).toBe("started");
+      expect(await attempt({ listing: [], fresh: [job()] })).toBe("started");
+    });
+
+    it("refuses if anything listed under its ID is running", async () => {
+      expect(await attempt({ listing: [job(8)] })).toBe("refused");
+      expect(await attempt({ listing: [job()], fresh: [job(8)] })).toBe(
+        "refused",
+      );
+      expect(
+        await attempt({ listing: [job()], fresh: [job(), terminal] }),
+      ).toBe("refused");
+    });
+
+    it("refuses if it wasn't left, or that can't be told", async () => {
+      expect(
+        await attempt({
+          listing: [job()],
+          wasCleared: () => Promise.resolve(false),
+        }),
+      ).toBe("refused");
+      expect(
+        await attempt({
+          listing: [job()],
+          wasCleared: () => Promise.reject(new Error("no")),
+        }),
+      ).toBe("refused");
+    });
   });
 
   it("refuses while a session in its folder has no ID yet, or it was active in the last minute (C-9)", async () => {

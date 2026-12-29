@@ -63,3 +63,4 @@ SDLC records for cc-session-manager, a tool for managing and monitoring Claude C
 | [0033](decisions/0033-session-titles.md)                | Session titles, for 0.6.0                           | Accepted                                  |
 | [0034](decisions/0034-installable-app.md)               | Install the dashboard as an app, for 0.7.0          | Accepted                                  |
 | [0035](decisions/0035-history-actions.md)               | What History and Search offer for listed sessions   | Accepted                                  |
+| [0036](decisions/0036-cleared-conversations.md)         | What History and Search offer after `/clear`        | Accepted                                  |

@@ -174,6 +174,11 @@ export interface ActionTrackerOptions {
   historyFolder?: (sessionId: string) => Promise<string | null>;
   /** Whether a session's saved conversation is on disk, checked before a fork (FR-33). */
   transcriptExists?: (sessionId: string) => Promise<boolean>;
+  /**
+   * Whether a background session in this listing left the conversation with `/clear`, so it can
+   * be resumed although Claude Code may still list its ID (0036).
+   */
+  wasCleared?: (sessionId: string, listing: SessionView[]) => Promise<boolean>;
   /** When a past session's transcript last had a timestamped line, for Resume from History. */
   lastActivity?: (sessionId: string) => Promise<number | null>;
   now?: () => number;
@@ -458,9 +463,31 @@ export function createActionTracker(options: ActionTrackerOptions) {
     }
   };
 
+  /** Whether every session listed under this ID left it with `/clear` and isn't running (0036). */
+  const leftByClear = async (
+    key: string,
+    listed: SessionView[],
+    listing: SessionView[],
+  ): Promise<boolean> => {
+    if (
+      options.wasCleared === undefined ||
+      listed.some(
+        (session) => session.kind !== "background" || session.pid !== undefined,
+      )
+    ) {
+      return false;
+    }
+    try {
+      return await options.wasCleared(key, listing);
+    } catch {
+      return false;
+    }
+  };
+
   /**
    * Resume of a session Claude Code no longer lists, found in History (FR-35, FR-14). A fresh
-   * listing comes first (C-9): a session listed again isn't resumed from here.
+   * listing comes first (C-9): a session listed again isn't resumed from here, unless it's only
+   * listed by a background session with no process, which left it with `/clear` (0036).
    */
   const resumeFromHistory = async (key: string): Promise<ActionResult> => {
     const executor = options.executors.resume;
@@ -484,7 +511,8 @@ export function createActionTracker(options: ActionTrackerOptions) {
           message: "Couldn't check the session's current state.",
         };
       }
-      if (fresh.some((other) => other.sessionId === key)) {
+      const listed = fresh.filter((other) => other.sessionId === key);
+      if (listed.length > 0 && !(await leftByClear(key, listed, fresh))) {
         return refused(
           "That session is listed again. Use it from the session list.",
         );
@@ -570,6 +598,13 @@ export function createActionTracker(options: ActionTrackerOptions) {
         return resumeFromHistory(key);
       }
       return refused("That session isn't listed.");
+    }
+    if (
+      action === "resume" &&
+      isValidSessionId(key) &&
+      (await leftByClear(key, [session], state.sessions))
+    ) {
+      return resumeFromHistory(key);
     }
     if (!permits(action, session))
       return refused("That action isn't available for this session.");

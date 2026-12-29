@@ -175,6 +175,160 @@ describe("History pages (FR-35)", () => {
     ).toEqual(expected);
   });
 
+  describe("after /clear in a background session (0036)", () => {
+    /** A conversation begun with /clear from another, as Claude Code writes it. */
+    const begunFrom = (n: number, left: number, kind?: "bg", via = "clear") =>
+      transcript("p", id(n), [
+        {
+          type: "derived-from",
+          v: 1,
+          sessionId: id(n),
+          sessions: [{ type: "claude_code_session", id: id(left), via }],
+        },
+        { ...user(T0 + n), ...(kind && { sessionKind: kind }) },
+      ]);
+    const job = (
+      n: number,
+      fields: Partial<SessionView> = {},
+    ): SessionView => ({
+      sessionId: id(n),
+      id: "abcd1234",
+      kind: "background",
+      needsAttention: false,
+      attentionReason: null,
+      finished: true,
+      statusLabel: "",
+      ...fields,
+    });
+    const offered = async (
+      listing: SessionView[],
+      hidden: SessionView[] = [],
+    ) => {
+      const history = createHistory({ root, read: noUsage });
+      const page = await history.page(0, listing, hidden);
+      const ids = page.sessions.map((entry) => entry.sessionId);
+      const found = await history.describe(ids, listing, hidden);
+      const pick = (e: {
+        inList: boolean;
+        listedAs?: string;
+        openId?: string;
+        cleared?: true;
+      }) => [e.inList, e.listedAs, e.openId, e.cleared];
+      const shown = Object.fromEntries(
+        page.sessions.map((e) => [Number(e.sessionId.slice(0, 8)), pick(e)]),
+      );
+      // Search says the same as History.
+      expect(
+        Object.fromEntries(
+          [...found].map(([key, e]) => [Number(key.slice(0, 8)), pick(e)]),
+        ),
+      ).toEqual(shown);
+      return shown;
+    };
+    const none = [false, undefined, undefined, undefined];
+    const left = [false, undefined, undefined, true];
+
+    it("gives Open to the newest conversation, though the first one's ID is listed", async () => {
+      transcript("p", id(1), [user(T0)]);
+      begunFrom(2, 1, "bg");
+      begunFrom(3, 2, "bg");
+      const newest = ["background", "abcd1234", undefined];
+      expect(await offered([job(1)])).toEqual({
+        1: left,
+        2: left,
+        3: [true, ...newest],
+      });
+      expect(await offered([], [job(1)])).toEqual({
+        1: left,
+        2: left,
+        3: [false, ...newest],
+      });
+    });
+
+    it("keeps Open on the listed conversation while the session runs", async () => {
+      transcript("p", id(1), [user(T0)]);
+      begunFrom(2, 1, "bg");
+      begunFrom(3, 2, "bg");
+      expect(await offered([job(2, { pid: 10, finished: false })])).toEqual({
+        1: left,
+        2: [true, "background", "abcd1234", undefined],
+        3: none,
+      });
+    });
+
+    it("never offers Resume on a conversation that's also running in a terminal", async () => {
+      transcript("p", id(1), [user(T0)]);
+      begunFrom(2, 1, "bg");
+      const terminal = (n: number) =>
+        job(n, { kind: "interactive", finished: false, pid: 11 });
+      delete (terminal(1) as { id?: string }).id;
+      const shown = await offered([job(1), terminal(1)]);
+      expect(shown[1]?.[1]).toBe("running");
+      expect((await offered([job(1), terminal(2)]))[2]?.[1]).toBe("running");
+    });
+
+    it.each([
+      ["/clear in a terminal session", undefined, "clear"],
+      ["another kind of link", "bg", "fork"],
+    ] as const)("ignores %s", async (_label, kind, via) => {
+      transcript("p", id(1), [user(T0)]);
+      begunFrom(2, 1, kind, via);
+      expect(await offered([job(1)])).toEqual({
+        1: [true, "background", "abcd1234", undefined],
+        2: none,
+      });
+    });
+
+    it("goes no further when two conversations were begun from one", async () => {
+      transcript("p", id(1), [user(T0)]);
+      begunFrom(2, 1, "bg");
+      begunFrom(3, 1, "bg");
+      expect(await offered([job(1)])).toEqual({
+        1: [true, "background", "abcd1234", undefined],
+        2: none,
+        3: none,
+      });
+    });
+
+    it("stops at links that go round in a circle", async () => {
+      begunFrom(1, 2, "bg");
+      begunFrom(2, 1, "bg");
+      expect(await offered([job(1)])).toEqual({
+        1: [true, "background", "abcd1234", undefined],
+        2: left,
+      });
+    });
+
+    it("ignores a link copied from another session, or to something that isn't an ID", async () => {
+      const line = (sessionId: string, from: string) => ({
+        type: "derived-from",
+        sessionId,
+        sessions: [null, { id: from, via: "clear" }],
+      });
+      const file = (n: number, first: unknown) =>
+        transcript("p", id(n), [first, { ...user(T0), sessionKind: "bg" }]);
+      expect(await readHead(file(4, line(id(9), id(1))))).not.toHaveProperty(
+        "clearedFrom",
+      );
+      expect(await readHead(file(5, line(id(5), "../x")))).not.toHaveProperty(
+        "clearedFrom",
+      );
+      expect(await readHead(file(6, line(id(6), id(1))))).toHaveProperty(
+        "clearedFrom",
+        id(1),
+      );
+    });
+
+    it("says which conversations were left, for Resume's check", async () => {
+      transcript("p", id(1), [user(T0)]);
+      begunFrom(2, 1, "bg");
+      const history = createHistory({ root, read: noUsage });
+      expect(await history.wasCleared(id(1), [job(1)])).toBe(true);
+      expect(await history.wasCleared(id(2), [job(1)])).toBe(false);
+      expect(await history.wasCleared(id(1), [])).toBe(false);
+    });
+  });
+
   it("adds branch, model, activity, and usage from the reader, and survives its failure", async () => {
     transcript("p", id(1), [user(T0)]);
     const read = vi.fn<UsageReader>((sessions) =>

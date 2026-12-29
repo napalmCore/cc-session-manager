@@ -62,8 +62,21 @@ function readListedAs(value: unknown): { listedAs?: ListedAs } {
     : {};
 }
 
+/** The short ID Open takes, and whether `/clear` left the conversation (0036). */
+interface ClearedView {
+  openId?: string;
+  cleared?: true;
+}
+
+function readCleared(value: Record<string, unknown>): ClearedView {
+  return {
+    ...(typeof value.openId === "string" ? { openId: value.openId } : {}),
+    ...(value.cleared === true ? { cleared: true } : {}),
+  };
+}
+
 /** One past session in History (FR-35). */
-export interface HistoryEntryView {
+export interface HistoryEntryView extends ClearedView {
   sessionId: string;
   folder: string | null;
   /** The session's title, when its transcript has one (0033). */
@@ -113,6 +126,7 @@ export function readHistoryPage(data: unknown): HistoryPageView | null {
           : {}),
         inList: entry.inList === true,
         ...readListedAs(entry.listedAs),
+        ...readCleared(entry),
         // Unknown counts as usable: the server still checks the folder and refuses if it's gone.
         folderUsable: entry.folderUsable !== false,
       },
@@ -144,7 +158,7 @@ export function readFolderListing(
 }
 
 /** One session's matches (FR-36). */
-export interface SearchHitView {
+export interface SearchHitView extends ClearedView {
   sessionId: string;
   count: number;
   snippets: string[];
@@ -197,6 +211,7 @@ export function readSearchStatus(data: unknown): SearchStatusView {
         lastActivityAt: numberOrNull(hit.lastActivityAt),
         inList: typeof hit.inList === "boolean" ? hit.inList : null,
         ...readListedAs(hit.listedAs),
+        ...readCleared(hit),
         folderUsable: hit.folderUsable !== false,
       },
     ];
