@@ -669,7 +669,7 @@ From experiments on throwaway sessions with Claude Code 2.1.325 on 2026-11-13, r
 
 ### Resume from History (FR-35, FR-14, C-9)
 
-- Resume on a History row that Claude Code no longer lists isn't refused for being unlisted. The server finds the session in the History index by session ID, checks its folder with the folder checks, and takes a fresh listing first (C-9). If Claude Code lists the session again, Resume from History is refused, and the page offers it from the session list instead. The exception is a conversation left with `/clear`: it's resumed if every session listed under its ID is a background one with no process, and History's transcripts say it was left (0036). It runs in the folder the session recorded, after that folder's resolved path passes the checks.
+- Resume on a History row that Claude Code no longer lists isn't refused for being unlisted. The server finds the session in the History index by session ID, checks its folder with the folder checks, and takes a fresh listing first (C-9). If Claude Code lists the session again, Resume from History is refused, and the page offers it from the session list instead. The exception is a conversation left with `/clear`: it's resumed if every session listed under its ID is a background one that's stopped, done, or failed, with no process, and the transcripts say it was left. It shares that session's lock (NFR-10). The conversation the session moved to is refused, since Open continues it (0036). It runs in the folder the session recorded, after that folder's resolved path passes the checks.
 - It then runs today's Resume launch (`claude --resume <ID>`) in the session's folder, with its result rules (FR-14, FR-18).
 - A listed session's Resume is unchanged.
 
@@ -678,7 +678,7 @@ From experiments on throwaway sessions with Claude Code 2.1.325 on 2026-11-13, r
 - **Finding transcripts:** `~/.claude/projects/*/<session ID>.jsonl` main transcripts, found with directory listings, newest modified first.
 - **Reading each one:**
   - **Folder:** the first `cwd`, from the first 64 KB.
-  - **Conversation left with `/clear`:** its ID, from a `derived-from` line with `via: "clear"` that names this session, in the first 64 KB, and only if the messages have `sessionKind: "bg"` (0036).
+  - **Conversation left with `/clear`:** its ID, from a `derived-from` line with `via: "clear"` that names this session and has no `via: "fork"` entry, in the first 64 KB, and only if the messages have `sessionKind: "bg"` (0036).
   - **Branch, model, and last activity:** from the last 256 KB.
   - **Start time:** the first timestamp, unless it's more than 60 seconds before the file's creation time, as for a fork, which copies the original's timestamps. Then it's the file's creation time.
   - **Usage:** the transcript reader's own incremental reading and allow-list, with `cwd` and `sessionId` added to it, and its budget. The 64 KB and 256 KB reads use the same allow-list.

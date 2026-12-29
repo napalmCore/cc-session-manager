@@ -2,6 +2,7 @@ import { lstat, open, readdir } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { SessionUsage, SessionView } from "../shared/protocol.js";
 import { listedAs, type ListedAs } from "../shared/session-actions.js";
+import { isAtRest } from "../shared/send.js";
 import type { SearchDetails } from "./search.js";
 import {
   claudeProjectsDirectory,
@@ -59,7 +60,11 @@ export interface HistoryPage {
   sessions: HistoryEntry[];
 }
 
-type Listed = Pick<HistoryEntry, "inList" | "listedAs" | "openId" | "cleared">;
+/** Where a conversation stands beside the sessions listed. */
+export type Listed = Pick<
+  HistoryEntry,
+  "inList" | "listedAs" | "openId" | "cleared"
+>;
 
 /** For each conversation a background session began with `/clear`, the one it left (0036). */
 type ClearedFrom = ReadonlyMap<string, string>;
@@ -105,6 +110,7 @@ function listedLookup(
 ): (sessionId: string) => Listed {
   const found = new Map<string, Listed>();
   const cleared = new Set<string>();
+  const unsettled = new Set<string>();
   const add = (session: SessionView, inList: boolean) => {
     if (session.sessionId === undefined) return;
     const as = listedAs(session);
@@ -112,6 +118,8 @@ function listedLookup(
     if (as === "background") {
       const { current, left } = conversationsOf(session, sessionId, from);
       for (const id of left) cleared.add(id);
+      // Listed under a conversation it left, with no process but not at rest: it may be running.
+      if (current !== sessionId && !isAtRest(session)) unsettled.add(sessionId);
       sessionId = current;
     }
     // A session listed twice counts as running if either is, so it's never resumed twice (C-9).
@@ -129,6 +137,7 @@ function listedLookup(
   return (sessionId) => ({
     ...(found.get(sessionId) ?? { inList: false }),
     ...(cleared.has(sessionId) ? { cleared: true } : {}),
+    ...(unsettled.has(sessionId) ? { listedAs: "running" } : {}),
   });
 }
 
@@ -204,19 +213,21 @@ function fieldsOf(line: string): Fields | null {
 }
 
 /**
- * The conversation a `derived-from` line says this one was cleared from. The line must name this
- * session, because a fork copies its original's lines (0036).
+ * The conversation a `derived-from` line says this one was cleared from. A fork's line repeats its
+ * original's link beside its own, so a line with a fork in it isn't one (0036).
  */
 function clearedFromOf(fields: Fields, sessionId: string): string | undefined {
   if (fields.type !== "derived-from" || fields.sessionId !== sessionId) return;
   if (!Array.isArray(fields.sessions)) return;
-  for (const source of fields.sessions as unknown[]) {
-    if (typeof source !== "object" || source === null) continue;
-    const { id, via } = source as { id?: unknown; via?: unknown };
-    if (via !== "clear" || typeof id !== "string") continue;
-    if (isValidSessionId(id) && id !== sessionId) return id;
-  }
-  return undefined;
+  const sources = (fields.sessions as unknown[]).filter(
+    (source): source is { id?: unknown; via?: unknown } =>
+      typeof source === "object" && source !== null,
+  );
+  if (sources.some(({ via }) => via === "fork")) return;
+  const id = sources.find(({ via }) => via === "clear")?.id;
+  return typeof id === "string" && isValidSessionId(id) && id !== sessionId
+    ? id
+    : undefined;
 }
 
 function timeOf(value: unknown): number | null {
@@ -327,6 +338,10 @@ export function createHistory(options: HistoryOptions) {
   const root = options.root ?? claudeProjectsDirectory();
   const now = options.now ?? Date.now;
   const known = new Map<string, Known>();
+  const links = new Map<
+    string,
+    Pick<Known, "size" | "mtimeMs" | "clearedFrom">
+  >();
   let listed: { at: number; files: TranscriptFile[] } | null = null;
   let queue: Promise<unknown> = Promise.resolve();
 
@@ -386,6 +401,7 @@ export function createHistory(options: HistoryOptions) {
     // What's known about deleted transcripts is dropped.
     const present = new Set(files.map((file) => file.file));
     for (const file of known.keys()) if (!present.has(file)) known.delete(file);
+    for (const file of links.keys()) if (!present.has(file)) links.delete(file);
     listed = { at: now(), files };
     return files;
   };
@@ -449,12 +465,31 @@ export function createHistory(options: HistoryOptions) {
     return indexed;
   };
 
+  /** The conversation a transcript was cleared from, reading only its start, once (0036). */
+  const linkOf = async (entry: TranscriptFile): Promise<string | undefined> => {
+    const hit = known.get(entry.file) ?? links.get(entry.file);
+    if (hit?.size === entry.size && hit.mtimeMs === entry.mtimeMs) {
+      return hit.clearedFrom;
+    }
+    try {
+      const { clearedFrom } = await readHead(entry.file);
+      links.set(entry.file, {
+        size: entry.size,
+        mtimeMs: entry.mtimeMs,
+        ...(clearedFrom === undefined ? {} : { clearedFrom }),
+      });
+      return clearedFrom;
+    } catch {
+      return undefined;
+    }
+  };
+
   /** Where sessions are listed. Transcripts are read for links only if a background one is. */
   const lookup = async (listing: SessionView[], hidden: SessionView[]) => {
     const from = new Map<string, string>();
     if (anyBackground(listing) || anyBackground(hidden)) {
       for (const file of await listFiles()) {
-        const left = (await knownOf(file))?.clearedFrom;
+        const left = await linkOf(file);
         if (left !== undefined) from.set(file.sessionId, left);
       }
     }
@@ -591,14 +626,9 @@ export function createHistory(options: HistoryOptions) {
       });
     },
 
-    /**
-     * Whether a listed background session left this conversation with `/clear`, so resuming it
-     * doesn't touch the conversation that session continues (0036).
-     */
-    wasCleared(sessionId: string, listing: SessionView[]): Promise<boolean> {
-      return inTurn(
-        async () => (await lookup(listing, []))(sessionId).cleared === true,
-      );
+    /** Where one conversation stands beside the sessions listed, for Resume's check (0036). */
+    placeOf(sessionId: string, listing: SessionView[]): Promise<Listed> {
+      return inTurn(async () => (await lookup(listing, []))(sessionId));
     },
 
     /** Finds a past session's folder by its ID, for Resume and Fork from History. */

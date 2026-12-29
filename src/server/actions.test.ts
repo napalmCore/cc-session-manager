@@ -90,6 +90,7 @@ function setup(options: {
   };
   const fresh = vi.fn(() => Promise.resolve(options.fresh ?? options.listing));
   const tracker = createActionTracker({
+    placeOf: () => Promise.resolve({ inList: false }),
     listing: () => ({
       sessions: options.listing,
       lastSuccessAt: now - 1000,
@@ -453,6 +454,7 @@ describe("gaps found in review", () => {
     let calls = 0;
     const freshListing = vi.fn(() => Promise.resolve([background()]));
     const tracker = createActionTracker({
+      placeOf: () => Promise.resolve({ inList: false }),
       listing: () => ({
         sessions: [background()],
         lastSuccessAt: NOW,
@@ -480,6 +482,7 @@ describe("gaps found in review", () => {
       Promise.resolve({ outcome: "succeeded" as const, message: "" }),
     );
     const tracker = createActionTracker({
+      placeOf: () => Promise.resolve({ inList: false }),
       listing: () => ({
         sessions: [background()],
         lastSuccessAt: NOW,
@@ -557,6 +560,7 @@ describe("protection and own-action markers", () => {
       ),
     };
     const tracker = createActionTracker({
+      placeOf: () => Promise.resolve({ inList: false }),
       listing: () => ({
         sessions: [background()],
         lastSuccessAt: NOW,
@@ -581,6 +585,7 @@ describe("protection and own-action markers", () => {
       Promise.resolve({ outcome: "succeeded" as const, message: "" }),
     );
     const tracker = createActionTracker({
+      placeOf: () => Promise.resolve({ inList: false }),
       listing: () => ({
         sessions: [background()],
         lastSuccessAt: NOW,

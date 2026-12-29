@@ -1,7 +1,8 @@
+import { isAtRest } from "../shared/send.js";
 import type { SessionView } from "../shared/protocol.js";
 import type { LeftoverRecord } from "./leftovers-helper.js";
 import type { FolderListing } from "./folder-picker.js";
-import type { HistoryPage } from "./history.js";
+import type { HistoryPage, Listed } from "./history.js";
 import type {
   ForkRequest,
   ForkTarget,
@@ -175,10 +176,10 @@ export interface ActionTrackerOptions {
   /** Whether a session's saved conversation is on disk, checked before a fork (FR-33). */
   transcriptExists?: (sessionId: string) => Promise<boolean>;
   /**
-   * Whether a background session in this listing left the conversation with `/clear`, so it can
-   * be resumed although Claude Code may still list its ID (0036).
+   * Where a conversation stands beside the sessions in this listing: whether a background session
+   * left it with `/clear`, or continues it under another ID (0036).
    */
-  wasCleared?: (sessionId: string, listing: SessionView[]) => Promise<boolean>;
+  placeOf: (sessionId: string, listing: SessionView[]) => Promise<Listed>;
   /** When a past session's transcript last had a timestamped line, for Resume from History. */
   lastActivity?: (sessionId: string) => Promise<number | null>;
   now?: () => number;
@@ -463,31 +464,11 @@ export function createActionTracker(options: ActionTrackerOptions) {
     }
   };
 
-  /** Whether every session listed under this ID left it with `/clear` and isn't running (0036). */
-  const leftByClear = async (
-    key: string,
-    listed: SessionView[],
-    listing: SessionView[],
-  ): Promise<boolean> => {
-    if (
-      options.wasCleared === undefined ||
-      listed.some(
-        (session) => session.kind !== "background" || session.pid !== undefined,
-      )
-    ) {
-      return false;
-    }
-    try {
-      return await options.wasCleared(key, listing);
-    } catch {
-      return false;
-    }
-  };
-
   /**
    * Resume of a session Claude Code no longer lists, found in History (FR-35, FR-14). A fresh
    * listing comes first (C-9): a session listed again isn't resumed from here, unless it's only
-   * listed by a background session with no process, which left it with `/clear` (0036).
+   * listed by a background session at rest, which left it with `/clear`. Nor is the conversation
+   * such a session moved to, which Open continues (0036).
    */
   const resumeFromHistory = async (key: string): Promise<ActionResult> => {
     const executor = options.executors.resume;
@@ -497,22 +478,47 @@ export function createActionTracker(options: ActionTrackerOptions) {
     if (isStale(options.listing())) return refused(STALE);
     const folder = await options.historyFolder(key);
     if (folder === null) return refused("That session isn't listed.");
-    if (locks.has(key)) {
-      return refused("Another action on this session is still running.");
-    }
-    locks.add(key);
+    const held = new Set<string>();
+    // Other actions on a background session lock its short ID, so this holds that too (NFR-10).
+    const hold = (sessions: SessionView[]): boolean => {
+      const wanted = [
+        key,
+        ...sessions.flatMap(({ id, sessionId }) =>
+          sessionId === key && id !== undefined ? [id] : [],
+        ),
+      ].filter((name) => !held.has(name));
+      if (wanted.some((name) => locks.has(name))) return false;
+      for (const name of wanted) {
+        held.add(name);
+        locks.add(name);
+      }
+      return true;
+    };
+    const busy = () =>
+      refused("Another action on this session is still running.");
+    const { sessions, hidden = [] } = options.listing();
+    if (!hold([...sessions, ...hidden])) return busy();
     try {
       let fresh: SessionView[];
+      let place: Listed;
       try {
         fresh = await options.freshListing();
+        place = await options.placeOf(key, fresh);
       } catch {
         return {
           outcome: "unknown",
           message: "Couldn't check the session's current state.",
         };
       }
+      if (!hold(fresh)) return busy();
       const listed = fresh.filter((other) => other.sessionId === key);
-      if (listed.length > 0 && !(await leftByClear(key, listed, fresh))) {
+      if (listed.length === 0 && place.listedAs === "background") {
+        return refused(
+          "That conversation belongs to a background session. Open it instead.",
+        );
+      }
+      const left = place.cleared === true && place.listedAs === undefined;
+      if (listed.length > 0 && !(left && listed.every(isAtRest))) {
         return refused(
           "That session is listed again. Use it from the session list.",
         );
@@ -551,7 +557,7 @@ export function createActionTracker(options: ActionTrackerOptions) {
         statusLabel: "finished",
       });
     } finally {
-      locks.delete(key);
+      for (const name of held) locks.delete(name);
     }
   };
 
@@ -599,11 +605,8 @@ export function createActionTracker(options: ActionTrackerOptions) {
       }
       return refused("That session isn't listed.");
     }
-    if (
-      action === "resume" &&
-      isValidSessionId(key) &&
-      (await leftByClear(key, [session], state.sessions))
-    ) {
+    // It may have left this conversation with `/clear`, which that check finds out (0036).
+    if (action === "resume" && isValidSessionId(key) && isAtRest(session)) {
       return resumeFromHistory(key);
     }
     if (!permits(action, session))

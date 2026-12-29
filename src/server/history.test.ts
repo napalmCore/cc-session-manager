@@ -194,6 +194,7 @@ describe("History pages (FR-35)", () => {
       sessionId: id(n),
       id: "abcd1234",
       kind: "background",
+      state: "done",
       needsAttention: false,
       attentionReason: null,
       finished: true,
@@ -319,13 +320,48 @@ describe("History pages (FR-35)", () => {
       );
     });
 
-    it("says which conversations were left, for Resume's check", async () => {
+    it("offers no Resume on a listed conversation that was left while its session isn't at rest", async () => {
+      transcript("p", id(1), [user(T0)]);
+      begunFrom(2, 1, "bg");
+      expect(await offered([job(1, { state: "blocked" })])).toEqual({
+        1: [false, "running", undefined, true],
+        2: [true, "background", "abcd1234", undefined],
+      });
+    });
+
+    it("isn't misled by a fork, whose line repeats the link of the conversation it copied", async () => {
+      transcript("p", id(1), [user(T0)]);
+      begunFrom(2, 1, "bg");
+      transcript("p", id(3), [
+        {
+          type: "derived-from",
+          sessionId: id(3),
+          sessions: [
+            { id: id(1), via: "clear" },
+            { id: id(2), via: "fork" },
+          ],
+        },
+        { ...user(T0), sessionKind: "bg" },
+      ]);
+      expect(await offered([job(1)])).toEqual({
+        1: left,
+        2: [true, "background", "abcd1234", undefined],
+        3: none,
+      });
+    });
+
+    it("says where a conversation stands, for Resume's check", async () => {
       transcript("p", id(1), [user(T0)]);
       begunFrom(2, 1, "bg");
       const history = createHistory({ root, read: noUsage });
-      expect(await history.wasCleared(id(1), [job(1)])).toBe(true);
-      expect(await history.wasCleared(id(2), [job(1)])).toBe(false);
-      expect(await history.wasCleared(id(1), [])).toBe(false);
+      expect(await history.placeOf(id(1), [job(1)])).toEqual({
+        inList: false,
+        cleared: true,
+      });
+      expect(await history.placeOf(id(2), [job(1)])).toMatchObject({
+        listedAs: "background",
+      });
+      expect(await history.placeOf(id(1), [])).toEqual({ inList: false });
     });
   });
 

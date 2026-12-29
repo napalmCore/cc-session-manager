@@ -33,7 +33,11 @@ The owner chose to match what each button does.
 
 - History reads one more thing from each transcript's first 64 KB: the ID of the conversation it was cleared from, only if it belongs to a background session. It's an ID, not message text (C-4, C-12), and is kept in memory only.
 - Open from History and Search sends the session's short ID, because the newest conversation's own ID may not be listed.
-- The server resumes a conversation whose ID is listed only when a fresh listing shows it solely as a background session with no process, and the transcripts say `/clear` left it. If either can't be told, it refuses (C-9).
+- The server resumes a conversation whose ID is listed only when a fresh listing shows it solely as a background session with no process, in state `stopped`, `done`, or `failed`, and the transcripts say `/clear` left it. If either can't be told, it doesn't (C-9). In any other state the page offers only Fork on it.
+- The server refuses Resume on the conversation such a session moved to, and says to open it instead.
+- Resume holds the lock of a background session listed under the conversation's ID, so it can't overlap Stop, Delete, Open, or Send on it (NFR-10).
+- A fork's `derived-from` line repeats the link of the conversation it copied, beside a `via: "fork"` entry, so a line with a fork in it isn't taken as a link.
+- To find the links, History and Search read the first 64 KB of every transcript, once per change, while a background session is listed.
 - Where transcripts don't record the link, or two conversations were cleared from the same one, History behaves as in 0035. One real background session was seen with a second conversation and no link.
 - The line isn't documented by Claude Code. If it changes, History also goes back to 0035's behaviour.
 - The main list is unchanged. Its Fork uses the listed ID, so with no process it copies the first conversation, not the newest. Send goes to the newest.

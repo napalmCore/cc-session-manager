@@ -278,6 +278,7 @@ describe("Send in the action tracker (FR-37, NFR-17)", () => {
         (() => Promise.resolve({ outcome: "started", message: "Opened." })),
     };
     const t = createActionTracker({
+      placeOf: () => Promise.resolve({ inList: false }),
       listing: () => ({
         sessions: options.listing ?? [bg()],
         lastSuccessAt: options.stale ? Date.now() - 60_000 : Date.now(),
@@ -346,6 +347,7 @@ describe("Send in the action tracker (FR-37, NFR-17)", () => {
   it("checks the message and folder before the fresh listing, and refuses a folder that changed (L-1)", async () => {
     const order: string[] = [];
     const t = createActionTracker({
+      placeOf: () => Promise.resolve({ inList: false }),
       listing: () => ({
         sessions: [bg()],
         lastSuccessAt: Date.now(),
@@ -371,6 +373,7 @@ describe("Send in the action tracker (FR-37, NFR-17)", () => {
 
     const refusing = tracker({});
     const moved = createActionTracker({
+      placeOf: () => Promise.resolve({ inList: false }),
       listing: () => ({
         sessions: [bg()],
         lastSuccessAt: Date.now(),
