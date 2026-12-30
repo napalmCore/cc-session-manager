@@ -37,5 +37,5 @@ The work is split into three slices, the first two planned for 0.8.0:
 - A session belongs to the folder it started in, the one History already shows and Resume uses. Work that moved to another folder during a session stays under the first one.
 - A parent folder doesn't include the sessions of the folders below it.
 - No new data is read from transcripts, and nothing new is stored.
-- The design marks a folder as "Folder no longer exists". The tool never touches a network folder to check it (FR-33), so it can't always tell. The page uses History's existing wording instead: gone, or not on a local drive.
+- The design marks a folder as "Folder no longer exists". The tool never touches a network folder to check it (0026), so it can't always tell. The page uses History's existing wording instead: gone, or not on a local drive.
 - The chosen folder isn't kept in the address, so a reload goes back to All folders. This keeps folder paths out of the browser's history.
