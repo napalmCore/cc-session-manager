@@ -756,12 +756,16 @@ describe("browsing by folder (FR-51, C-27)", () => {
     const stuck = new Promise<void>((resolve) => {
       started = resolve;
     });
+    let release: (usable: boolean) => void = () => undefined;
     const history = make({
       checker: () => () => {
         started();
-        return new Promise(() => undefined);
+        return new Promise((resolve) => {
+          release = resolve;
+        });
       },
-      folderChecksMs: 1_000,
+      // Never reached: the test lets the check finish itself.
+      folderChecksMs: 60_000,
     });
     let answered = false;
     const waiting = Promise.all([
@@ -775,6 +779,7 @@ describe("browsing by folder (FR-51, C-27)", () => {
     expect((await history.placeOf(id(1), [])).inList).toBe(false);
     // Both came back while the page and the details were still waiting for their checks.
     expect(answered).toBe(false);
+    release(true);
     await waiting;
   });
 

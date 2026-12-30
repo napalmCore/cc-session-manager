@@ -570,7 +570,8 @@ export function createHistory(options: HistoryOptions) {
         : await runChecks(
             folders.filter((folder) => folder !== null),
             options.checker(),
-          );
+            // A page starts this before it waits for it, so it must never reject.
+          ).catch(() => new Map<string, boolean>());
     return (folder) => (folder === null ? false : found.get(keyOf(folder)));
   };
 
