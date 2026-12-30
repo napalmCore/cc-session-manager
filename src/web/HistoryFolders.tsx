@@ -95,6 +95,8 @@ export function HistoryFolders({
   useLayoutEffect(() => {
     wasNarrow.current = narrow;
   }, [narrow]);
+  // Returned here, not left out by the caller, so focus is still moved when the last folder goes.
+  if (allTotal === 0) return null;
   const items: Item[] = [
     {
       choice: undefined,

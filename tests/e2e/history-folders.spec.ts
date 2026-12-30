@@ -335,6 +335,18 @@ test.describe("folders in History (FR-51)", () => {
     await expect(page.getByText(GONE)).toHaveCount(0);
   });
 
+  test("focus goes to the heading when no sessions are left at all", async ({
+    page,
+  }) => {
+    await openHistory(page);
+    all = [];
+    await folder(page, "beta").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("No past sessions.")).toBeVisible();
+    await expect(folders(page)).toHaveCount(0);
+    await expect(heading(page, "History (0)")).toBeFocused();
+  });
+
   test("focus stays in the folders when the window crosses the narrow width", async ({
     page,
   }) => {

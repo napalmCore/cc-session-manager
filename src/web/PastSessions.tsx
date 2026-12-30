@@ -346,7 +346,7 @@ export function HistoryView(
 
   return (
     <div className={styles.historyLayout}>
-      {data !== null && data.allTotal > 0 && (
+      {data !== null && (
         <HistoryFolders
           folders={data.folders}
           allTotal={data.allTotal}
