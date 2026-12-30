@@ -383,9 +383,11 @@ test.describe("History (FR-35)", () => {
       }
       await route.continue();
     });
-    await page.getByRole("button", { name: "Older" }).focus();
+    await page.getByRole("button", { name: "Older", exact: true }).focus();
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("button", { name: "Older" })).toBeFocused();
+    await expect(
+      page.getByRole("button", { name: "Older", exact: true }),
+    ).toBeFocused();
     await expect(page.getByText("Page 2 of 2")).toBeVisible();
     expect(requests.at(-1)).toEqual({ action: "history", page: 1 });
     await expect(

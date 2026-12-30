@@ -1025,7 +1025,7 @@ Decision [0038](decisions/0038-history-by-folder.md), issue #134: FR-51, C-27, a
 - **Grouping:** a new `folderKey(path, platform)` gives the text folders are compared by: lower case on Windows, exact on Linux, and `posix-folders.ts`'s `comparable` on macOS, which it shares (C-24). `index()` is sorted by last activity, so the first session seen for a key gives the folder's spelling, last activity, and place in the list. Sessions with no folder are counted apart and listed last.
 - **Request:** `{ action: "history", page?, folder? }`. No `folder` means All folders, `null` means Folder unknown, and a string of at most 4,096 characters means that folder. The schema stays strict. History requests get the larger body limit that Start, Fork, and Send have, since a folder of that length doesn't fit in the smaller one.
 - **Choosing:** the string is only turned into a key and compared with the keys from transcripts (C-27). It's never passed to the file system or logged. With no match, the answer has no sessions and a total of 0.
-- **Answer:** the page as today, with `total` and `pages` counting the chosen folder, plus `allTotal`, the count for All folders, and `folders`: `{ path, count, lastActivityAt, usable? }`, where `path` is `null` for Folder unknown.
+- **Answer:** the page as today, with `total` and `pages` counting the chosen folder, plus `folder`, the chosen one as the list spells it (absent for All folders, or when it has no sessions), `allTotal`, the count for All folders, and `folders`: `{ path, count, lastActivityAt, usable? }`, where `path` is `null` for Folder unknown.
 
 ### Folder checks
 

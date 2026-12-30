@@ -71,6 +71,8 @@ export type FolderChoice = string | null | undefined;
 
 export interface HistoryPage {
   page: number;
+  /** The chosen folder as the list spells it. Absent for all folders, or if it isn't listed. */
+  folder?: string | null;
   /** Pages and sessions of the chosen folder. */
   pages: number;
   total: number;
@@ -665,7 +667,10 @@ export function createHistory(options: HistoryOptions) {
         } catch {
           // Usage stays unknown for this page; the rest still shows.
         }
+        const first = folder === undefined ? undefined : chosen[0];
         const answer: HistoryPage = {
+          // The index is newest first, so the first session has the list's spelling.
+          ...(first === undefined ? {} : { folder: first.known.folder }),
           page: at,
           pages,
           total,

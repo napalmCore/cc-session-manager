@@ -527,3 +527,135 @@
 .snippets li + li {
   margin-top: 0.25rem;
 }
+
+/* History: the folders beside the sessions, or above them on a narrow window (FR-51). */
+.historyLayout {
+  display: flex;
+  align-items: flex-start;
+  gap: 1.5rem;
+}
+
+.historySessions {
+  flex: 1;
+  min-width: 0;
+}
+
+.folders {
+  flex: 0 0 17rem;
+  min-width: 0;
+  margin-top: 1.5rem;
+}
+
+@media (width < 48rem) {
+  .historyLayout {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+
+  .folders {
+    flex: none;
+  }
+}
+
+.folderToggle {
+  width: 100%;
+  min-height: 2.75rem;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.folderToggle::after {
+  content: " ▾";
+  content: " ▾" / "";
+}
+
+.folderToggle[aria-expanded="true"] {
+  margin-bottom: 0.5rem;
+}
+
+.folderToggle[aria-expanded="true"]::after {
+  content: " ▴";
+  content: " ▴" / "";
+}
+
+.folderToggle:hover {
+  background: var(--selected);
+}
+
+.folderRow + .folderRow {
+  border-top: 1px solid var(--border);
+}
+
+.folderButton {
+  display: block;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.folderRow:first-child .folderButton {
+  border-radius: 0.4375rem 0.4375rem 0 0;
+}
+
+.folderRow:last-child .folderButton {
+  border-radius: 0 0 0.4375rem 0.4375rem;
+}
+
+.folderButton:hover,
+.folderButton[aria-current="true"] {
+  background: var(--selected);
+}
+
+.folderButton[aria-current="true"] {
+  box-shadow: inset 3px 0 0 var(--focus);
+}
+
+.folderButton:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.folderToggle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.folderName {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.folderButton[aria-current="true"] .folderName {
+  font-weight: 700;
+}
+
+.folderLine,
+.folderWarning {
+  display: block;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.folderLine {
+  color: var(--muted);
+}
+
+.folderWarning {
+  color: var(--attention);
+  font-weight: 600;
+}
+
+/* A folder's name keeps its case, which can tell two folders apart. */
+.groupTitle.folderTitle {
+  text-transform: none;
+}

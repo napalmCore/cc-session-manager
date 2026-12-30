@@ -676,6 +676,9 @@ describe("browsing by folder (FR-51, C-27)", () => {
     const history = make();
     const big = await history.page(1, [], [], "c:\\BIG");
     expect([big.page, big.pages, big.total]).toEqual([1, 2, 52]);
+    // Named as the list spells it, not as it was asked for.
+    expect(big.folder).toBe("C:\\big");
+    expect(await history.page(0, [])).not.toHaveProperty("folder");
     expect(big.allTotal).toBe(54);
     expect(big.sessions.map((entry) => entry.sessionId)).toEqual([
       id(1),
@@ -684,6 +687,7 @@ describe("browsing by folder (FR-51, C-27)", () => {
     // The list always covers every folder.
     expect(big.folders).toHaveLength(3);
     const unknown = await history.page(0, [], [], null);
+    expect(unknown.folder).toBeNull();
     expect(unknown.sessions.map((entry) => entry.sessionId)).toEqual([id(901)]);
   });
 
@@ -702,6 +706,7 @@ describe("browsing by folder (FR-51, C-27)", () => {
       const page = await history.page(0, [], [], folder);
       expect([page.total, page.pages, page.sessions]).toEqual([0, 1, []]);
       expect(page.folders).toHaveLength(1);
+      expect(page).not.toHaveProperty("folder");
     }
     expect(new Set(check.mock.calls.flat())).toEqual(
       new Set(["C:\\work\\alpha"]),
