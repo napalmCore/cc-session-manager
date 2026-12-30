@@ -57,7 +57,10 @@ export async function postAction(
 export type SessionKind = "background" | "interactive";
 
 function readListedAs(value: unknown): { listedAs?: ListedAs } {
-  return value === "running" || value === "background" || value === "finished"
+  return value === "running" ||
+    value === "background" ||
+    value === "finished" ||
+    value === "other"
     ? { listedAs: value }
     : {};
 }
@@ -89,7 +92,10 @@ export interface HistoryEntryView extends ClearedView {
   inList: boolean;
   /** What the session is, when it's still listed (0035). */
   listedAs?: ListedAs;
-  /** False when the folder is gone or not local, so Resume and Fork aren't offered. */
+  /**
+   * False when the folder is gone or not local, so Resume and Fork aren't offered. Open doesn't
+   * need the folder (0035).
+   */
   folderUsable: boolean;
 }
 
@@ -166,7 +172,7 @@ export interface SearchHitView extends ClearedView {
   /** The session's title, when its transcript has one (0033). */
   title?: string;
   lastActivityAt: number | null;
-  /** Unknown when History had no details for it. */
+  /** Null when it couldn't be checked, so the session may be running (0037). */
   inList: boolean | null;
   listedAs?: ListedAs;
   folderUsable: boolean;

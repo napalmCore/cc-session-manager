@@ -48,7 +48,7 @@ export interface HistoryEntry {
   cleared?: true;
   /**
    * False when the folder is gone or isn't on a local drive, so Resume and Fork aren't offered
-   * (FR-33). Absent when it couldn't be checked.
+   * (FR-33). Open doesn't need the folder (0035). Absent when it couldn't be checked.
    */
   folderUsable?: boolean;
 }
@@ -113,7 +113,9 @@ function listedLookup(
   const unsettled = new Set<string>();
   const add = (session: SessionView, inList: boolean) => {
     if (session.sessionId === undefined) return;
-    const as = listedAs(session);
+    const is = listedAs(session);
+    // Claude Code still lists a session that's only hidden, so Resume would be refused (0037).
+    const as = !inList && is === "finished" ? "other" : is;
     let { sessionId } = session;
     if (as === "background") {
       const { current, left } = conversationsOf(session, sessionId, from);
@@ -122,11 +124,18 @@ function listedLookup(
       if (current !== sessionId && !isAtRest(session)) unsettled.add(sessionId);
       sessionId = current;
     }
-    // A session listed twice counts as running if either is, so it's never resumed twice (C-9).
-    if (found.has(sessionId) && as !== "running") return;
+    // A session listed twice counts as running if either is, so it's never resumed twice (C-9),
+    // and isn't offered Resume if either rules it out.
+    const before = found.get(sessionId);
+    if (
+      before !== undefined &&
+      as !== "running" &&
+      !(as === "other" && before.listedAs === "finished")
+    )
+      return;
     found.set(sessionId, {
-      inList: inList || found.get(sessionId)?.inList === true,
-      ...(as === undefined ? {} : { listedAs: as }),
+      inList: inList || before?.inList === true,
+      listedAs: as,
       ...(as === "background" && session.id !== undefined
         ? { openId: session.id }
         : {}),
@@ -600,15 +609,22 @@ export function createHistory(options: HistoryOptions) {
         .map(({ sessionId, file }) => ({ sessionId, file }));
     },
 
-    /** History's details for some sessions, for search results (FR-36). */
-    describe(
+    /** Where some sessions stand beside the ones listed, for every search result (0037). */
+    places(
       sessionIds: string[],
       listing: SessionView[],
       hidden: SessionView[] = [],
-    ): Promise<Map<string, SearchDetails>> {
+    ): Promise<Map<string, Listed>> {
+      return inTurn(async () => {
+        const listed = await lookup(listing, hidden);
+        return new Map(sessionIds.map((id) => [id, listed(id)]));
+      });
+    },
+
+    /** History's details for some sessions, for search results (FR-36). */
+    describe(sessionIds: string[]): Promise<Map<string, SearchDetails>> {
       return inTurn(async () => {
         const wanted = new Set(sessionIds.filter(isValidSessionId));
-        const listed = await lookup(listing, hidden);
         const found = new Map<string, SearchDetails>();
         for (const file of await listFiles()) {
           if (!wanted.has(file.sessionId)) continue;
@@ -619,7 +635,6 @@ export function createHistory(options: HistoryOptions) {
             folder: info.folder,
             ...(info.title === undefined ? {} : { title: info.title }),
             lastActivityAt: info.lastTimestamp ?? Math.round(file.mtimeMs),
-            ...listed(file.sessionId),
             ...(usable === undefined ? {} : { folderUsable: usable }),
           });
         }

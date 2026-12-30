@@ -260,6 +260,7 @@ describe("Send in the launcher (FR-37, C-21)", () => {
 describe("Send in the action tracker (FR-37, NFR-17)", () => {
   function tracker(options: {
     listing?: SessionView[];
+    hidden?: SessionView[];
     fresh?: SessionView[] | Error;
     stale?: boolean;
     protectedIds?: string[];
@@ -281,6 +282,7 @@ describe("Send in the action tracker (FR-37, NFR-17)", () => {
       placeOf: () => Promise.resolve({ inList: false }),
       listing: () => ({
         sessions: options.listing ?? [bg()],
+        hidden: options.hidden ?? [],
         lastSuccessAt: options.stale ? Date.now() - 60_000 : Date.now(),
         lastPollFailed: false,
       }),
@@ -328,6 +330,20 @@ describe("Send in the action tracker (FR-37, NFR-17)", () => {
     expect(running.send).not.toHaveBeenCalled();
     expect(own.send).not.toHaveBeenCalled();
     expect(unknown.send).not.toHaveBeenCalled();
+  });
+
+  it("refuses a session the main list no longer shows (0035)", async () => {
+    for (const key of [SHORT, SESSION_ID]) {
+      const { t, send } = tracker({
+        listing: [],
+        hidden: [bg()],
+        fresh: [bg()],
+      });
+      expect((await t.handle(sendTo(key))).message).toBe(
+        "That session isn't listed.",
+      );
+      expect(send).not.toHaveBeenCalled();
+    }
   });
 
   it("refuses an out-of-date listing, a session that changed, and gives unknown if it can't check", async () => {

@@ -255,16 +255,25 @@ function protectedMessage(value: boolean | string): string | null {
   return value ? PROTECTED : null;
 }
 
+/** Whether the listing is too old, or never loaded, to say what's running (C-9). */
+export function isListingStale(
+  state: Pick<ListingState, "lastPollFailed" | "lastSuccessAt">,
+  now: number = Date.now(),
+): boolean {
+  return (
+    state.lastPollFailed ||
+    state.lastSuccessAt === null ||
+    now - state.lastSuccessAt > FRESHNESS_MS
+  );
+}
+
 export function createActionTracker(options: ActionTrackerOptions) {
   const now = options.now ?? Date.now;
   const locks = new Set<string>();
   const closeRecords = new Map<string, CloseRecord & { at: number }>();
   const ownActions = new Map<string, number>();
 
-  const isStale = (state: ListingState) =>
-    state.lastPollFailed ||
-    state.lastSuccessAt === null ||
-    now() - state.lastSuccessAt > FRESHNESS_MS;
+  const isStale = (state: ListingState) => isListingStale(state, now());
   const STALE = "The session list is out of date. Try again when it refreshes.";
   const STILL_RUNNING =
     "The session is still running, so its programs aren't leftovers yet.";
