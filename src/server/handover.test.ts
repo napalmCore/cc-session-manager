@@ -15,6 +15,7 @@ import {
   readLock,
   removeLock,
   requestHandover,
+  stopRunning,
   type InstanceLock,
 } from "./instance.js";
 import type { Identity } from "./protect.js";
@@ -444,6 +445,52 @@ describe("the request behind --stop (FR-52)", () => {
   const nonce = "b".repeat(64);
   const stop = () => ({ nonce, proof: handoverProof(secret, "stop", nonce) });
 
+  describe("what --stop says", () => {
+    let folder: string;
+    beforeEach(() => {
+      folder = mkdtempSync(join(tmpdir(), "ccsm-stop-"));
+    });
+    afterEach(() => {
+      rmSync(folder, { recursive: true, force: true });
+    });
+
+    it("says it isn't running when there's no lock, or its process has ended", async () => {
+      expect((await stopRunning(folder)).ok).toBe(true);
+      createLock(folder, { ...lockFor(), pid: 2_147_483_646 });
+      expect(await stopRunning(folder)).toEqual({
+        ok: true,
+        message: "cc-session-manager isn't running.",
+      });
+    });
+
+    it("says it can't tell when the lock can't be read", async () => {
+      writeFileSync(lockPath(folder), "");
+      const result = await stopRunning(folder);
+      expect(result.ok).toBe(false);
+      expect(result.message).toContain("Can't tell");
+    });
+
+    it("says so when the program on the port refuses, or takes too long to end", async () => {
+      createLock(folder, { ...lockFor(), secret: newHandoverSecret() });
+      const refused = await stopRunning(folder);
+      expect(refused.ok).toBe(false);
+      expect(refused.message).toContain("didn't accept");
+      expect(onStop).not.toHaveBeenCalled();
+
+      rmSync(lockPath(folder));
+      // This test's own process stands in for one that hasn't ended.
+      createLock(folder, lockFor());
+      const slow = await stopRunning(folder, 300);
+      expect(slow.ok).toBe(false);
+      expect(slow.message).toContain("taking long");
+    });
+  });
+
+  it("gives a quiet start's first link no time at all", async () => {
+    server.limitLoginLink(0);
+    expect((await get(pathOf(server.loginUrl))).status).toBe(403);
+  });
+
   it("stops the dashboard, once it has answered", async () => {
     expect(await askStop(lockFor())).toBe(true);
     await vi.waitFor(() => {
@@ -459,6 +506,7 @@ describe("the request behind --stop (FR-52)", () => {
     expect(await postTo(handOver)).toBe(403);
     expect(await postTo(stop(), { Origin: "http://127.0.0.1:1" })).toBe(403);
     expect(await postTo({ ...stop(), extra: 1 })).toBe(403);
+    expect(await postTo(stop(), { "Content-Type": "text/plain" })).toBe(415);
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(onStop).not.toHaveBeenCalled();
 

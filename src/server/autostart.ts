@@ -1,5 +1,12 @@
 import { execFile } from "node:child_process";
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { join, posix } from "node:path";
 import {
@@ -176,7 +183,8 @@ WantedBy=graphical-session.target
 
 /**
  * Creates the Startup shortcut, or deletes it. Every value comes in through a variable, never in
- * the script's text. The saved shortcut is read back, in case a path was changed on the way.
+ * the script's text. The shortcut is made elsewhere and read back, in case a path was changed on
+ * the way, and only then put in place, so a failure leaves an earlier one as it was.
  */
 const STARTUP_SCRIPT = `
 $ErrorActionPreference = 'Stop'
@@ -189,19 +197,24 @@ if ($env:CCSM_MODE -eq 'remove') {
   if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force; 'removed' } else { 'none' }
   exit 0
 }
+$new = Join-Path ([IO.Path]::GetTempPath()) ('ccsm-' + [guid]::NewGuid().ToString('N') + '.lnk')
+try {
 $shell = New-Object -ComObject WScript.Shell
-$link = $shell.CreateShortcut($path)
+$link = $shell.CreateShortcut($new)
 $link.TargetPath = $env:CCSM_TARGET
 $link.Arguments = $env:CCSM_ARGUMENTS
 $link.WorkingDirectory = $env:USERPROFILE
 $link.Description = 'Starts the cc-session-manager dashboard'
 $link.Save()
-$saved = $shell.CreateShortcut($path)
-if ($saved.TargetPath -ne $env:CCSM_TARGET -or $saved.Arguments -cne $env:CCSM_ARGUMENTS) {
-  Remove-Item -LiteralPath $path -Force
-  exit 1
-}
+$saved = $shell.CreateShortcut($new)
+if ($saved.TargetPath -ne $env:CCSM_TARGET -or $saved.Arguments -cne $env:CCSM_ARGUMENTS) { throw 'changed' }
+[IO.File]::Copy($new, $path, $true)
 'created'
+} catch {
+  if (Test-Path -LiteralPath $path) { 'kept' } else { 'failed' }
+} finally {
+  Remove-Item -LiteralPath $new -Force -ErrorAction SilentlyContinue
+}
 `;
 
 function windowsShortcut(options: AutostartOptions, mode: "create" | "remove") {
@@ -261,7 +274,16 @@ async function systemctl(
 const INSTALLED =
   "cc-session-manager will start quietly when you next sign in to this computer. Run cc-session-manager to open the dashboard, --stop to stop it, and --remove-autostart to undo this. If you move this folder or Node.js, run --install-autostart again.";
 
-/** Sets the dashboard to start at login (FR-52). It takes effect at the next one. */
+/** What a failed setup left: the earlier one, or nothing. */
+const left = (kept: boolean) =>
+  kept
+    ? "The earlier setup is unchanged, and still starts it."
+    : "Nothing was set up.";
+
+/**
+ * Sets the dashboard to start at login (FR-52). It takes effect at the next one. If it fails, an
+ * earlier setup stays as it was, and the message says so.
+ */
 export async function installAutostart(
   options: AutostartOptions,
 ): Promise<AutostartResult> {
@@ -276,13 +298,12 @@ export async function installAutostart(
           "The path to Node.js or to this folder has a character a shortcut can't hold safely (;, %, or \"), so nothing was set up.",
       };
     }
-    const done = (await windowsShortcut(options, "create")) === "created";
-    return done
+    const result = await windowsShortcut(options, "create");
+    return result === "created"
       ? { ok: true, message: INSTALLED }
       : {
           ok: false,
-          message:
-            "Couldn't create the shortcut in the Startup folder, so nothing was set up.",
+          message: `Couldn't create the shortcut in the Startup folder. ${left(result === "kept")}`,
         };
   }
   if (platform !== "darwin" && platform !== "linux") {
@@ -305,29 +326,50 @@ export async function installAutostart(
     };
   }
   const path = entryPath(options);
+  let earlier: string | null = null;
+  try {
+    earlier = readFileSync(path, "utf8");
+  } catch {
+    // Not set up before.
+  }
+  // Written beside it and moved over it, so a failure leaves the earlier one, and a link is
+  // replaced rather than written through.
+  const put = (text: string) => {
+    const next = `${path}.new`;
+    rmSync(next, { force: true });
+    writeFileSync(next, text, { flag: "wx", mode: 0o600 });
+    renameSync(next, path);
+  };
   try {
     mkdirSync(posix.dirname(path), { recursive: true });
-    // Replaced, not written through, in case it's a link.
-    rmSync(path, { force: true });
-    writeFileSync(
-      path,
+    put(
       platform === "darwin"
         ? launchAgent(command, saved)
         : systemdUnit(command, saved),
-      { flag: "wx", mode: 0o600 },
     );
   } catch {
     return {
       ok: false,
-      message: `Couldn't write ${path}, so nothing was set up.`,
+      message: `Couldn't write ${path}. ${left(earlier !== null)}`,
     };
   }
   if (platform === "linux" && !(await systemctl(options, "enable", UNIT))) {
-    rmSync(path, { force: true });
+    let kept = false;
+    try {
+      if (earlier === null) rmSync(path, { force: true });
+      else {
+        put(earlier);
+        kept = true;
+      }
+    } catch {
+      return {
+        ok: false,
+        message: `Couldn't turn on the systemd user unit. Delete ${path}.`,
+      };
+    }
     return {
       ok: false,
-      message:
-        "Couldn't turn on the systemd user unit, so nothing was set up. This needs systemd, and to be run from your own desktop session.",
+      message: `Couldn't turn on the systemd user unit. ${left(kept)} This needs systemd, and to be run from your own desktop session.`,
     };
   }
   return { ok: true, message: INSTALLED };

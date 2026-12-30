@@ -401,6 +401,12 @@ try {
 } catch {
   locked = false;
 }
+if (!locked && quiet) {
+  // With no lock and no terminal, nothing could open or stop it.
+  console.error(`Couldn't create ${lockPath(dataFolder)}, so it didn't start.`);
+  await server.close();
+  process.exit(1);
+}
 if (!locked) {
   console.log(
     "Couldn't create the instance lock, so a second start will open its own dashboard.",

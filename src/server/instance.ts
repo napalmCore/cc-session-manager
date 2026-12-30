@@ -188,6 +188,12 @@ export async function stopRunning(
   waitMs = 10_000,
 ): Promise<{ ok: boolean; message: string }> {
   const lock = readLock(directory);
+  if (lock === null && lockExists(directory)) {
+    return {
+      ok: false,
+      message: `Can't tell whether cc-session-manager is running, because ${lockPath(directory)} can't be read. If a dashboard is running, stop it with Ctrl+C in its terminal. If not, delete that file.`,
+    };
+  }
   if (lock === null || !processAlive(lock.pid)) {
     return { ok: true, message: "cc-session-manager isn't running." };
   }

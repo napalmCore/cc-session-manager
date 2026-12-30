@@ -343,6 +343,12 @@ export async function startServer(
       if (c.req.header("origin") !== undefined) {
         return c.json({ message: "Forbidden" }, 403);
       }
+      const contentType = c.req.header("content-type") ?? "";
+      if (
+        contentType.split(";")[0]?.trim().toLowerCase() !== "application/json"
+      ) {
+        return c.json({ message: "Expected JSON" }, 415);
+      }
       let parsed: unknown;
       try {
         parsed = JSON.parse(await c.req.text());

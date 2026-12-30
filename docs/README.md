@@ -20,7 +20,7 @@ SDLC records for cc-session-manager, a tool for managing and monitoring Claude C
 | Document                               | Status                                                                    |
 | -------------------------------------- | ------------------------------------------------------------------------- |
 | [`requirements.md`](requirements.md)   | Signed off for iteration 6; 0.6.0 and 0.7.0 added by 0033, 0034, and 0039 |
-| [`design.md`](design.md)               | Signed off for iteration 6; 0.6.0 and 0.7.0 added by 0033 and 0034        |
+| [`design.md`](design.md)               | Signed off for iteration 6; 0.6.0 and 0.7.0 added by 0033, 0034, and 0039 |
 | [`test-plan.md`](test-plan.md)         | Exit criteria met for iterations 2 to 6                                   |
 | [`release-notes.md`](release-notes.md) | 0.6.0, 0.5.0, 0.4.1, 0.4.0, 0.3.0, 0.2.0, and 0.1.0                       |
 

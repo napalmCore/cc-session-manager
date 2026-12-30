@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -194,6 +195,24 @@ describe.skipIf(process.platform === "win32")(
       }
     });
 
+    it("keeps an earlier setup when replacing it fails, and says so", async () => {
+      const file = join(
+        home,
+        ".config/systemd/user/cc-session-manager.service",
+      );
+      await installAutostart(options("linux", () => Promise.resolve("")));
+      const before = readFileSync(file, "utf8");
+      const result = await installAutostart(
+        options("linux", () => Promise.resolve(null), {
+          command: { ...command, port: 5000 },
+        }),
+      );
+      expect(result.ok).toBe(false);
+      expect(result.message).toContain("The earlier setup is unchanged");
+      expect(readFileSync(file, "utf8")).toBe(before);
+      expect(existsSync(`${file}.new`)).toBe(false);
+    });
+
     it("refuses a path with a control character", async () => {
       const result = await installAutostart(
         options("linux", () => Promise.resolve(""), {
@@ -245,6 +264,13 @@ describe.runIf(process.platform === "win32")(
       expect(args).toBe(
         `--headless "C:\\Program Files\\nodejs\\node.exe" "${cli}" --background --port 5000`,
       );
+      // One that can't be replaced stays as it was, and the message says so.
+      chmodSync(file, 0o444);
+      const failed = await installAutostart(options(cli, 6000));
+      expect(failed.ok).toBe(false);
+      expect(failed.message).toContain("The earlier setup is unchanged");
+      expect(readBack(file)[1]).toBe(args);
+      chmodSync(file, 0o666);
       expect((await removeAutostart(options(cli))).message).toContain(
         "no longer starts at login",
       );

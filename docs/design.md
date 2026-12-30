@@ -1002,10 +1002,10 @@ Requirements: FR-48, FR-49, FR-50, and C-26, in the 0.7.0 section of [requiremen
 ### Start at login (FR-52, C-28)
 
 - **`autostart.ts`** writes and deletes the entry for each system, and every path is this process's own Node and `cli.js`.
-  - **Windows:** PowerShell creates `cc-session-manager.lnk` in the Startup folder, with every value passed in a variable, never in the script. It runs `conhost.exe --headless` with Node, so no window shows. The saved shortcut is read back and compared, and deleted if it differs. A path with `;`, `%`, or `"` is refused.
+  - **Windows:** PowerShell creates `cc-session-manager.lnk` in the Startup folder, with every value passed in a variable, never in the script. It runs `conhost.exe --headless` with Node, so no window shows. The shortcut is made in the temporary folder, read back, and compared before it's copied into place. A path with `;`, `%`, or `"` is refused.
   - **macOS:** `~/Library/LaunchAgents/cc-session-manager.plist`, mode 0600, with `RunAtLoad`. launchd reads it at the next login.
-  - **Linux:** `cc-session-manager.service` in `$XDG_CONFIG_HOME/systemd/user` or `~/.config/systemd/user`, turned on with `systemctl --user enable`. It's wanted by `graphical-session.target`, and `KillMode=process` keeps opened terminals running when it stops. If turning it on fails, the file is deleted.
-- **`--background`:** the first sign-in link is expired at once and never printed, and a hand-over's link is dropped without opening it.
+  - **Linux:** `cc-session-manager.service` in `$XDG_CONFIG_HOME/systemd/user` or `~/.config/systemd/user`, turned on with `systemctl --user enable`. It's wanted by `graphical-session.target`, and `KillMode=process` keeps opened terminals running when it stops. If turning it on fails, the earlier file is put back, or the new one deleted.
+- **`--background`:** the first sign-in link is expired at once and never printed, and a hand-over's link is dropped without opening it. It doesn't start if it can't create its lock, since nothing could then open or stop it.
 - **`--stop`:** `POST /api/stop` takes a nonce and an HMAC of `stop:<nonce>` with the lock's secret, and refuses an `Origin`, a used nonce, or a hand-over's proof. It answers with its own proof, then shuts down 200 ms later. The command waits up to 10 seconds for the process to end.
 
 ### Testing approach
