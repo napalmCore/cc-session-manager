@@ -299,7 +299,7 @@ Across 17 sessions, including one with a slow MCP server, processes started 0.9 
 
 - **Sequence numbers:** the server stamps each snapshot with a sequence number, and includes own-action markers: the sessions with an action from the dashboard in the last 30 seconds.
 - **Comparison:** a tab compares each new snapshot with the last successful one. The first successful snapshot only sets the starting point, and the comparison carries across reconnects.
-- **Leader tab:** only the tab holding a Web Locks API lock shows notifications. If that tab closes, another takes over.
+- **Leader tab:** only the tab holding a Web Locks API lock shows notifications. If that tab closes, another takes over. A tab that has started to close shows nothing, and leaves what arrives to the next one (#138).
 
 | Event               | Notifies when                                                                                                                                                                            |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

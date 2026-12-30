@@ -706,6 +706,31 @@ test.describe("desktop notifications", () => {
       .toBe(1);
   });
 
+  test("a tab that has started to close leaves the notification to the next one (#138)", async ({
+    page,
+    context,
+  }) => {
+    await context.addInitScript(fakeNotifications("granted"));
+    await open(page, busyOnly());
+    const second = await context.newPage();
+    await second.goto(`http://127.0.0.1:${String(server.port)}/`);
+    await expect(second.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(second.getByText("Loading sessions…")).toHaveCount(0);
+
+    // A closing tab can run for a few more milliseconds, and still get the event.
+    await page.evaluate(() => {
+      window.dispatchEvent(new PageTransitionEvent("pagehide"));
+    });
+    server.publish(waitingNow(2));
+    await expect(section(page, /needs you/i)).toBeVisible();
+    await expect(section(second, /needs you/i)).toBeVisible();
+    expect(await shown(page)).toEqual([]);
+    await page.close();
+    await expect
+      .poll(async () => (await shown(second)).length, { timeout: 12_000 })
+      .toBe(1);
+  });
+
   test("doesn't show it again in the next tab when the first tab already showed it (FR-13)", async ({
     page,
     context,
