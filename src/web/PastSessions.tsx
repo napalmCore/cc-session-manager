@@ -1,11 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type FocusEvent,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Input, Label, SearchField } from "react-aria-components";
 import { formatDuration } from "../shared/format.js";
 import {
@@ -34,6 +27,7 @@ import {
   type FolderChoice,
 } from "./HistoryFolders.js";
 import type { ForkTargetView } from "./StartDialog.js";
+import { useKeepFocus } from "./keep-focus.js";
 
 const styles = cssClasses as Record<
   | "actions"
@@ -89,38 +83,6 @@ export function pastLabel(
 interface PastActionProps {
   announce: (message: string) => void;
   onFork: (target: ForkTargetView, from: HTMLElement | null) => void;
-}
-
-/**
- * When a refresh takes away the element that has focus, `next` gets it, so the place on the page
- * isn't lost (NFR-8, 0037). It never takes focus from somewhere the user has moved to, and never
- * scrolls, since the user may have.
- */
-function useKeepFocus(next: (row: HTMLElement | null) => HTMLElement | null) {
-  const last = useRef<{ element: Element; row: HTMLElement | null } | null>(
-    null,
-  );
-  useLayoutEffect(() => {
-    const was = last.current;
-    if (was === null || was.element.isConnected) return;
-    last.current = null;
-    const active = document.activeElement;
-    if (active === null || active === document.body) {
-      next(was.row)?.focus({ preventScroll: true });
-    }
-  });
-  return {
-    onFocus: (event: FocusEvent) => {
-      last.current = {
-        element: event.target,
-        row: event.target.closest<HTMLElement>("[data-session-key]"),
-      };
-    },
-    onBlur: (event: FocusEvent) => {
-      // When the window loses focus, as when Resume opens a terminal, the button keeps its own.
-      if (document.activeElement !== event.target) last.current = null;
-    },
-  };
 }
 
 /** Open or Resume, and Fork, for a session found in History or search (FR-35, FR-36, 0035). */
@@ -276,7 +238,6 @@ export function HistoryView(
   const focusHeading = useRef(false);
   // When the whole row goes, such as to another page, the heading gets the focus instead.
   const keepFocus = useKeepFocus(() => heading.current);
-  const keepFolderFocus = useKeepFocus(() => heading.current);
   // Only the latest request's reply is shown, so a late refresh can't replace a newer page.
   const latest = useRef(0);
   const shown = useRef<HistoryTarget | null>(null);
@@ -392,7 +353,7 @@ export function HistoryView(
           choice={target.folder}
           now={props.now}
           onChoose={choose}
-          keepFocus={keepFolderFocus}
+          heading={heading}
         />
       )}
       <section

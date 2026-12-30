@@ -1,13 +1,15 @@
 import {
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
-  type FocusEventHandler,
+  type RefObject,
 } from "react";
 import { folderTitle } from "../shared/folder-title.js";
 import { formatDuration } from "../shared/format.js";
 import cssClasses from "./App.module.css";
 import type { HistoryFolderView } from "./api.js";
+import { useKeepFocus } from "./keep-focus.js";
 
 const styles = cssClasses as Record<
   | "button"
@@ -66,18 +68,33 @@ export function HistoryFolders({
   choice,
   now,
   onChoose,
-  keepFocus,
+  heading,
 }: {
   folders: HistoryFolderView[];
   allTotal: number;
   choice: FolderChoice;
   now: number;
   onChoose: (choice: FolderChoice) => void;
-  keepFocus: { onFocus: FocusEventHandler; onBlur: FocusEventHandler };
+  /** The sessions' heading, which gets the focus when the focused folder goes. */
+  heading: RefObject<HTMLElement | null>;
 }) {
   const narrow = useNarrow();
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
+  const nav = useRef<HTMLElement>(null);
+  // Crossing the width, by resizing or zooming, swaps the button and the list, so focus goes to
+  // what took the place of the element that had it.
+  const wasNarrow = useRef(narrow);
+  const keepFocus = useKeepFocus(() => {
+    if (narrow === wasNarrow.current) return heading.current;
+    return narrow
+      ? toggle.current
+      : (nav.current?.querySelector<HTMLElement>("[aria-current]") ?? null);
+  });
+  // After the hook's own effect, which compares with the width before this render.
+  useLayoutEffect(() => {
+    wasNarrow.current = narrow;
+  }, [narrow]);
   const items: Item[] = [
     {
       choice: undefined,
@@ -99,6 +116,7 @@ export function HistoryFolders({
   };
   return (
     <nav
+      ref={nav}
       aria-label="Folders"
       className={styles.folders}
       {...keepFocus}

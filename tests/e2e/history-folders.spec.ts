@@ -272,6 +272,7 @@ test.describe("folders in History (FR-51)", () => {
   }) => {
     await openHistory(page);
     await folder(page, "alpha").click();
+    await expect(heading(page, "alpha (52)")).toBeFocused();
     await page.getByRole("button", { name: "Older", exact: true }).click();
     await expect(page.getByText("Page 2 of 2")).toBeVisible();
     fail = (request) => request.folder === BETA;
@@ -284,6 +285,65 @@ test.describe("folders in History (FR-51)", () => {
     await expect(folder(page, "alpha")).toHaveAttribute("aria-current", "true");
     await expect(heading(page, "alpha (52)")).toBeVisible();
     await expect(page.getByText("Page 2 of 2")).toBeVisible();
+    // The folder kept for other views is the one shown, not the one that failed.
+    await view(page, "Search");
+    await view(page, "History");
+    await expect(heading(page, "alpha (52)")).toBeVisible();
+  });
+
+  test("a folder chosen just before leaving is shown on return, whatever its late answer says", async ({
+    page,
+  }) => {
+    await openHistory(page);
+    let release = () => {};
+    const held = new Promise<void>((done) => {
+      release = done;
+    });
+    hold = (request) => (request.folder === BETA ? held : Promise.resolve());
+    // The late answer is a failure, which would put back the folder shown before.
+    fail = (request) => request.folder === BETA;
+    const late = page.waitForResponse(
+      (response) => response.request().postDataJSON()?.folder === BETA,
+    );
+    await folder(page, "beta").click();
+    await view(page, "Search");
+    await expect(folders(page)).toHaveCount(0);
+    release();
+    await (await late).finished();
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => done(null))),
+    );
+    fail = () => false;
+    await view(page, "History");
+    await expect(heading(page, "beta (2)")).toBeVisible();
+  });
+
+  test("keeps what's shown when the chosen folder is empty and all folders can't be read", async ({
+    page,
+  }) => {
+    await openHistory(page);
+    await folder(page, "alpha").click();
+    await expect(heading(page, "alpha (52)")).toBeFocused();
+    all = all.filter((entry) => entry.folder !== BETA);
+    fail = (request) => request.folder === undefined;
+    await folder(page, "beta").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(heading(page, "alpha (52)")).toBeVisible();
+    await expect(folder(page, "alpha")).toHaveAttribute("aria-current", "true");
+    await expect(folder(page, "beta")).toBeFocused();
+    await expect(page.getByText(GONE)).toHaveCount(0);
+  });
+
+  test("focus stays in the folders when the window crosses the narrow width", async ({
+    page,
+  }) => {
+    await openHistory(page);
+    await folder(page, "alpha").focus();
+    await page.setViewportSize(NARROW);
+    await expect(toggle(page)).toBeFocused();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(folder(page, "All folders")).toBeFocused();
   });
 
   test("shows all folders, and says so, when the chosen one has no sessions left", async ({
@@ -418,13 +478,21 @@ test.describe("folders on a narrow window (NFR-21)", () => {
     release();
     await expect(heading(page, "beta (2)")).toBeFocused();
 
+    // One that has just emptied leaves it there too, as the user didn't ask for all folders.
+    all = all.filter((entry) => entry.folder !== ROOT);
+    await toggle(page).click();
+    await folder(page, "D:").click();
+    await expect(heading(page, "History (55)")).toBeVisible();
+    await expect(toggle(page)).toBeFocused();
+    await expect(toggle(page)).toHaveText("Folder: All folders (55)");
+
     // A failed one leaves focus on the button, and names the folder still shown.
     fail = (request) => request.folder === ALPHA;
     await toggle(page).click();
     await folder(page, "alpha").click();
     await expect(page.getByRole("alert")).toBeVisible();
     await expect(toggle(page)).toBeFocused();
-    await expect(toggle(page)).toHaveText("Folder: beta (2)");
+    await expect(toggle(page)).toHaveText("Folder: All folders (55)");
   });
 });
 
