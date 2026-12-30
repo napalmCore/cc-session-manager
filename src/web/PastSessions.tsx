@@ -246,6 +246,8 @@ export function HistoryView(
   const totalsToAnnounce = useRef(false);
   // Counts the answers, so a failed refresh is followed by another as a good one is (#145).
   const [answers, setAnswers] = useState(0);
+  // The folder shown couldn't be read again, unlike a choice of another one that failed.
+  const [refreshFailed, setRefreshFailed] = useState(false);
 
   const load = useCallback(
     async (wanted: HistoryTarget, chosen = false) => {
@@ -275,6 +277,7 @@ export function HistoryView(
       setAnswers((count) => count + 1);
       if (read === null) {
         setError(reply.message);
+        setRefreshFailed(wanted.folder === shown.current?.folder);
         focusHeading.current = false;
         // A page that couldn't be read leaves what's shown, and what's chosen, as they were.
         if (shown.current !== null) {
@@ -286,6 +289,7 @@ export function HistoryView(
       const now = { folder: read.folder, page: read.page };
       shown.current = now;
       setError(null);
+      setRefreshFailed(false);
       setTarget(now);
       onFolder(now.folder);
       setData(read);
@@ -403,7 +407,7 @@ export function HistoryView(
         {totals !== undefined && (
           <FolderTotals
             totals={totals}
-            failed={error !== null}
+            failed={refreshFailed}
             now={props.now}
           />
         )}

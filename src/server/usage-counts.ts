@@ -6,8 +6,10 @@ export interface Reading {
   usage?: SessionUsage;
   /** Bytes read so far, over all the session's files. */
   bytes: number;
-  /** A file couldn't be read, or there was room to read on without reaching the end. */
+  /** It stopped before the end although there was room to read on. */
   stuck: boolean;
+  /** One of its files couldn't be read, so this isn't the whole of it. */
+  failed: boolean;
 }
 
 /** A transcript as History's index knows it. */
@@ -74,10 +76,10 @@ export function createUsageCounts(now: () => number) {
     tries: (file: CountedFile) => counts.get(file.file)?.tries ?? 0,
 
     record(file: CountedFile, reading: Reading): void {
-      const { usage, bytes, stuck } = reading;
+      const { usage, bytes, stuck, failed } = reading;
       const { size, mtimeMs } = file;
       const before = counts.get(file.file);
-      if (usage !== undefined && !usage.counting && !stuck) {
+      if (usage !== undefined && !usage.counting && !stuck && !failed) {
         counts.set(file.file, {
           whole: { usage, size, mtimeMs },
           bytes,
@@ -96,7 +98,8 @@ export function createUsageCounts(now: () => number) {
         lastTryAt: 0,
       };
       if (usage !== undefined) count.partial = usage;
-      if (stuck) {
+      // One locked file isn't a failed try while the others are still being read.
+      if (stuck || (failed && bytes === count.bytes)) {
         const time = now();
         if (count.tries === 0) count.firstTryAt = time;
         count.tries += 1;

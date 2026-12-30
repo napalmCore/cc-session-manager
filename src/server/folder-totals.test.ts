@@ -65,7 +65,12 @@ function subagent(n: number, text: string): string {
 function make(
   options: NonNullable<Parameters<typeof createTranscriptReader>[1]> = {},
 ) {
-  const reader = createTranscriptReader(root, { now: () => time, ...options });
+  const reader = createTranscriptReader(root, {
+    now: () => time,
+    // A slow disk doesn't change what these tests read; the ones about time set their own.
+    budgetMs: 60_000,
+    ...options,
+  });
   const history = createHistory({
     root,
     read: (sessions, extras) => reader.enrich(sessions, extras),
@@ -289,6 +294,57 @@ describe("a session that can't be read to its end (FR-53)", () => {
       counted: 1,
       usage: { input: 200, partial: 0 },
     });
+  });
+
+  it("isn't given up on while its other files are still being read", async () => {
+    // One file is locked all along, and the others take many requests.
+    write(
+      1,
+      start(T0) +
+        Array.from({ length: 12 }, () => reply(T0, { pad: 1000 })).join(""),
+    );
+    subagent(1, reply(T0));
+    const { reader, ask } = make({ budgetBytes: 2_000 });
+    const unlock = lock(reader, "agent-a");
+    const seen: number[] = [];
+    for (let i = 0; i < 6; i += 1) {
+      const { totals } = await ask(20_000);
+      expect(totals.state).toBe("counting");
+      seen.push(totals.usage.input);
+    }
+    expect(seen).toEqual([...seen].sort((a, b) => a - b));
+    expect(seen.at(-1)).toBeGreaterThan(seen[0] ?? 0);
+    // With the rest read, the locked file alone is what's given up on.
+    for (let i = 0; i < 6; i += 1) await ask(20_000);
+    expect((await ask(1_000)).totals).toMatchObject({
+      state: "done",
+      counted: 0,
+      usage: { input: 1200, partial: 1 },
+    });
+    unlock();
+    await ask(2 * MINUTE);
+    expect((await ask()).totals).toMatchObject({
+      state: "done",
+      counted: 1,
+      usage: { input: 1300, partial: 0 },
+    });
+  });
+
+  it("is read before the page's whole sessions, which may have to be read again", async () => {
+    write(1, start(T0) + reply(T0, { pad: 1000 }));
+    write(2, start(T0 + 1) + reply(T0 + 1, { pad: 1000 }));
+    const { reader, ask } = make({ budgetBytes: 1_500 });
+    for (let i = 0; i < 3; i += 1) await ask();
+    expect((await ask()).totals.state).toBe("done");
+    // Both are forgotten, and only the older one changes.
+    time += 11 * MINUTE;
+    await reader.enrich([]);
+    appendFileSync(join(root, "p", `${id(1)}.jsonl`), reply(T0));
+    const read = vi.spyOn(reader.internals, "readBytes");
+    const { sessions } = await ask();
+    expect(read.mock.calls[0]?.[0]).toContain(id(1));
+    // Each session still gets its own details.
+    expect(sessions.map((entry) => entry.sessionId)).toEqual([id(2), id(1)]);
   });
 
   it("has no usage if its transcript can't be opened", async () => {

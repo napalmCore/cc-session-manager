@@ -790,7 +790,8 @@ export function createTranscriptReader(
         formatChanged: session.main.text.formatChanged,
         reading: {
           bytes: files.reduce((sum, file) => sum + file.offset, 0),
-          stuck: failed || (counting && hadRoom),
+          stuck: (failed || counting) && hadRoom,
+          failed,
         },
       };
     } catch {
@@ -907,7 +908,7 @@ export function createTranscriptReader(
           file: extras.files?.get(sessionId),
         });
         if (!found) {
-          readings.set(sessionId, { bytes: 0, stuck: true });
+          readings.set(sessionId, { bytes: 0, stuck: true, failed: true });
           continue;
         }
         readings.set(sessionId, { ...found.reading, usage: found.usage });
@@ -934,7 +935,7 @@ export function createTranscriptReader(
           sessionId,
           found
             ? { ...found.reading, usage: found.usage }
-            : { bytes: 0, stuck: true },
+            : { bytes: 0, stuck: true, failed: true },
         );
       }
 

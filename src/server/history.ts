@@ -706,7 +706,14 @@ export function createHistory(options: HistoryOptions) {
                 .sort((a, b) => counts.tries(a) - counts.tries(b));
         let failed = false;
         try {
-          const { sessions, readings } = await options.read(views, {
+          // The page's unfinished sessions go before its whole ones, which the reader may have
+          // forgotten and read again from the start.
+          const order = slice
+            .map((file, i) => ({ i, whole: counts.isWhole(file) }))
+            .sort((a, b) => Number(a.whole) - Number(b.whole))
+            .map(({ i }) => i);
+          const asked = order.flatMap((i) => views[i] ?? []);
+          const { sessions, readings } = await options.read(asked, {
             files: new Map(
               [...slice, ...rest].map((file) => [file.sessionId, file.file]),
             ),
@@ -716,8 +723,8 @@ export function createHistory(options: HistoryOptions) {
             const reading = readings.get(file.sessionId);
             if (reading !== undefined) counts.record(file, reading);
           }
-          sessions.forEach((session, i) => {
-            const entry = entries[i];
+          sessions.forEach((session, at) => {
+            const entry = entries[order[at] ?? -1];
             if (entry === undefined || session.sessionId !== entry.sessionId)
               return;
             if (session.gitBranch !== undefined)

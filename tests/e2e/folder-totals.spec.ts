@@ -229,6 +229,43 @@ test.describe("folder totals (FR-53)", () => {
     await expect(page.getByRole("alert")).toHaveCount(0);
   });
 
+  test("announces a folder that's already chosen when History opens, and not one that stays shown after a failed choice", async ({
+    page,
+  }) => {
+    state = "done";
+    counted = 60;
+    await open(page);
+    await folder(page, "alpha").click();
+    await expect.poll(async () => (await heard(page)).length).toBe(1);
+    fail = true;
+    await folder(page, "beta").click();
+    await expect(page.getByRole("alert")).toBeVisible();
+    fail = false;
+    await page.getByRole("button", { name: "Older", exact: true }).click();
+    await expect(page.getByText("On page 2", { exact: true })).toBeVisible();
+    // Longer than an announcement takes to show.
+    await page.waitForTimeout(1_500);
+    expect(await heard(page)).toHaveLength(1);
+
+    await view(page, "Search");
+    await view(page, "History");
+    await expect(box(page)).toBeVisible();
+    await expect.poll(async () => (await heard(page)).length).toBe(2);
+  });
+
+  test("doesn't call a folder incomplete because another one couldn't be read", async ({
+    page,
+  }) => {
+    await open(page);
+    await folder(page, "alpha").click();
+    await expect(box(page)).toContainText("Still counting");
+    fail = true;
+    await folder(page, "beta").click();
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(box(page)).toContainText("Still counting");
+    await expect(box(page)).not.toContainText("Incomplete");
+  });
+
   test("says it's incomplete when only the usage couldn't be read", async ({
     page,
   }) => {

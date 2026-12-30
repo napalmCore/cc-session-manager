@@ -415,6 +415,7 @@ describe("History pages (FR-35)", () => {
               usage: { groups: [], counting: true, cost: 0, unpriced: [] },
               bytes: 1,
               stuck: false,
+              failed: false,
             },
           ]),
         ),
