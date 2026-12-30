@@ -40,6 +40,24 @@ export function useNotifications(
   const leader = useRef(
     typeof navigator === "undefined" || !("locks" in navigator),
   );
+  // A closing tab still runs for a moment. It mustn't show a notification that goes with it, or
+  // tell the next tab it did (#138).
+  const closing = useRef(false);
+  useEffect(() => {
+    const hide = () => {
+      closing.current = true;
+    };
+    // The browser can bring a page back, such as with the Back button.
+    const back = () => {
+      closing.current = false;
+    };
+    window.addEventListener("pagehide", hide);
+    window.addEventListener("pageshow", back);
+    return () => {
+      window.removeEventListener("pagehide", hide);
+      window.removeEventListener("pageshow", back);
+    };
+  }, []);
   const clickHandler = useRef(onClick);
   useEffect(() => {
     clickHandler.current = onClick;
@@ -132,7 +150,9 @@ export function useNotifications(
         // Shows what arrived while the previous tab was closing, if it's still recent.
         const waiting = pendingToShow(pending.current, performance.now());
         pending.current = [];
-        if (currentPermission() === "granted") waiting.forEach(show);
+        if (currentPermission() === "granted" && !closing.current) {
+          waiting.forEach(show);
+        }
         return new Promise<void>((resolve) => {
           release = resolve;
         });
@@ -158,7 +178,7 @@ export function useNotifications(
       snapshot.seq,
       snapshot.runId,
     );
-    if (!leader.current) {
+    if (!leader.current || closing.current) {
       pending.current = keepPending(
         pending.current,
         content,
