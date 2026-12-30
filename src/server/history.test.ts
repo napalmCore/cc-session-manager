@@ -62,7 +62,7 @@ const user = (time: number, cwd = "C:\\work\\alpha") => ({
 });
 
 const noUsage: UsageReader = (sessions) =>
-  Promise.resolve({ sessions, warnings: [] });
+  Promise.resolve({ sessions, warnings: [], readings: new Map() });
 
 describe("reading a transcript's start (U-23)", () => {
   it("takes the first cwd and the first timestamp, and no message text", async () => {
@@ -406,9 +406,19 @@ describe("History pages (FR-35)", () => {
           ...session,
           gitBranch: "feature",
           model: "claude-opus-5-5",
-          usage: { groups: [], counting: true, cost: 0, unpriced: [] },
         })),
         warnings: [],
+        readings: new Map(
+          sessions.map(({ sessionId = "" }) => [
+            sessionId,
+            {
+              usage: { groups: [], counting: true, cost: 0, unpriced: [] },
+              bytes: 1,
+              stuck: false,
+              failed: false,
+            },
+          ]),
+        ),
       }),
     );
     const page = await createHistory({ root, read }).page(0, []);
@@ -454,7 +464,7 @@ describe("History pages (FR-35)", () => {
     const reader = createTranscriptReader(root);
     const page = await createHistory({
       root,
-      read: (s) => reader.enrich(s),
+      read: (s, extras) => reader.enrich(s, extras),
     }).page(0, []);
     expect(page.sessions[0]?.model).toBe("claude-opus-5-5");
     expect(page.sessions[0]?.usage?.groups[0]?.output).toBe(20);
@@ -514,7 +524,7 @@ describe("History order and turns (FR-35, review of #61)", () => {
       most = Math.max(most, active);
       await new Promise((resolve) => setTimeout(resolve, 20));
       active -= 1;
-      return { sessions, warnings: [] };
+      return { sessions, warnings: [], readings: new Map() };
     };
     const history = createHistory({ root, read });
     await Promise.all([
@@ -533,7 +543,7 @@ describe("History order and turns (FR-35, review of #61)", () => {
         fail = false;
         return Promise.reject(new Error("x"));
       }
-      return Promise.resolve({ sessions, warnings: [] });
+      return Promise.resolve({ sessions, warnings: [], readings: new Map() });
     };
     const history = createHistory({ root, read });
     expect((await history.page(0, [])).sessions).toHaveLength(1);

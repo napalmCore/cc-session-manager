@@ -659,3 +659,9 @@
 .groupTitle.folderTitle {
   text-transform: none;
 }
+
+/* The chosen folder's totals, above its sessions (FR-53). */
+.folderTotals {
+  margin: 0.5rem 0 0.75rem;
+  overflow-wrap: anywhere;
+}

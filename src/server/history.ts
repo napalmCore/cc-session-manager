@@ -3,15 +3,18 @@ import { basename, join } from "node:path";
 import type { SessionUsage, SessionView } from "../shared/protocol.js";
 import { listedAs, type ListedAs } from "../shared/session-actions.js";
 import { isAtRest } from "../shared/send.js";
+import { usageTotals, type FolderTotals } from "../shared/usage-summary.js";
 import { createFolderChecks, type CheckFolder } from "./folder-checks.js";
 import { folderKey } from "./folder-key.js";
 import type { SearchDetails } from "./search.js";
+import { createUsageCounts } from "./usage-counts.js";
 import {
   claudeProjectsDirectory,
   isValidSessionId,
   readTitle,
   TAIL_BYTES,
-  type EnrichResult,
+  type CountedResult,
+  type EnrichExtras,
 } from "./transcripts.js";
 
 /** Sessions per History page (FR-35). */
@@ -80,6 +83,8 @@ export interface HistoryPage {
   allTotal: number;
   /** Most recently active first, with no known folder last. */
   folders: HistoryFolder[];
+  /** The chosen folder's totals, over all its pages (FR-53). Absent for all folders. */
+  totals?: FolderTotals;
   sessions: HistoryEntry[];
 }
 
@@ -201,7 +206,10 @@ interface Indexed extends TranscriptFile {
 }
 
 /** Reads the transcripts given as sessions, as the usage reader does (FR-23, NFR-11). */
-export type UsageReader = (sessions: SessionView[]) => Promise<EnrichResult>;
+export type UsageReader = (
+  sessions: SessionView[],
+  extras: EnrichExtras,
+) => Promise<CountedResult>;
 
 export interface HistoryOptions {
   root?: string;
@@ -384,6 +392,7 @@ export function createHistory(options: HistoryOptions) {
       : { limitMs: options.folderChecksMs }),
   });
   const known = new Map<string, Known>();
+  const counts = createUsageCounts(now);
   const links = new Map<
     string,
     Pick<Known, "size" | "mtimeMs" | "clearedFrom">
@@ -448,6 +457,7 @@ export function createHistory(options: HistoryOptions) {
     const present = new Set(files.map((file) => file.file));
     for (const file of known.keys()) if (!present.has(file)) known.delete(file);
     for (const file of links.keys()) if (!present.has(file)) links.delete(file);
+    counts.keepOnly(present);
     listed = { at: now(), files };
     return files;
   };
@@ -608,6 +618,41 @@ export function createHistory(options: HistoryOptions) {
     );
   };
 
+  /** A folder's totals, from what's been counted of its sessions so far (FR-53). */
+  const totalsOf = (
+    newest: Indexed,
+    files: Indexed[],
+    failed: boolean,
+  ): FolderTotals => {
+    let firstStartedAt: number | null = null;
+    let counted = 0;
+    let settled = 0;
+    const read: Pick<SessionView, "usage">[] = [];
+    for (const file of files) {
+      const { startedAt } = entryOf(file, { inList: false });
+      if (
+        startedAt !== null &&
+        (firstStartedAt === null || startedAt < firstStartedAt)
+      )
+        firstStartedAt = startedAt;
+      if (counts.isWhole(file)) counted += 1;
+      const isSettled = counts.isSettled(file);
+      if (isSettled) settled += 1;
+      const usage = counts.usageOf(file);
+      // A session that hasn't been read yet isn't one without usage.
+      if (usage !== undefined) read.push({ usage });
+      else if (isSettled) read.push({});
+    }
+    return {
+      firstStartedAt,
+      lastActivityAt: newest.known.lastTimestamp ?? Math.round(newest.mtimeMs),
+      sessions: files.length,
+      counted,
+      state: failed ? "failed" : settled === files.length ? "done" : "counting",
+      usage: usageTotals(read),
+    };
+  };
+
   return {
     /**
      * One page of History, for all folders or a chosen one, with the list of folders.
@@ -652,21 +697,50 @@ export function createHistory(options: HistoryOptions) {
               statusLabel: "finished",
             }) satisfies SessionView,
         );
+        // What's left of the budget goes to the chosen folder's other sessions (FR-53).
+        const rest =
+          folder === undefined
+            ? []
+            : chosen
+                .filter((file) => !slice.includes(file) && counts.wants(file))
+                .sort((a, b) => counts.tries(a) - counts.tries(b));
+        let failed = false;
         try {
-          const { sessions } = await options.read(views);
-          sessions.forEach((session, i) => {
-            const entry = entries[i];
+          // The page's unfinished sessions go before its whole ones, which the reader may have
+          // forgotten and read again from the start.
+          const order = slice
+            .map((file, i) => ({ i, whole: counts.isWhole(file) }))
+            .sort((a, b) => Number(a.whole) - Number(b.whole))
+            .map(({ i }) => i);
+          const asked = order.flatMap((i) => views[i] ?? []);
+          const { sessions, readings } = await options.read(asked, {
+            files: new Map(
+              [...slice, ...rest].map((file) => [file.sessionId, file.file]),
+            ),
+            count: rest.map((file) => file.sessionId),
+          });
+          for (const file of [...slice, ...rest]) {
+            const reading = readings.get(file.sessionId);
+            if (reading !== undefined) counts.record(file, reading);
+          }
+          sessions.forEach((session, at) => {
+            const entry = entries[order[at] ?? -1];
             if (entry === undefined || session.sessionId !== entry.sessionId)
               return;
             if (session.gitBranch !== undefined)
               entry.gitBranch = session.gitBranch;
             if (session.model !== undefined) entry.model = session.model;
             if (session.title !== undefined) entry.title = session.title;
-            if (session.usage !== undefined) entry.usage = session.usage;
           });
         } catch {
-          // Usage stays unknown for this page; the rest still shows.
+          // Usage stays as it was last known; the rest still shows.
+          failed = true;
         }
+        slice.forEach((file, i) => {
+          const usage = counts.usageOf(file);
+          const entry = entries[i];
+          if (usage !== undefined && entry !== undefined) entry.usage = usage;
+        });
         const first = folder === undefined ? undefined : chosen[0];
         const answer: HistoryPage = {
           // The index is newest first, so the first session has the list's spelling.
@@ -676,6 +750,9 @@ export function createHistory(options: HistoryOptions) {
           total,
           allTotal: all.length,
           folders,
+          ...(first === undefined
+            ? {}
+            : { totals: totalsOf(first, chosen, failed) }),
           sessions: entries,
         };
         return { answer, checks };

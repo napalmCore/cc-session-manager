@@ -316,7 +316,7 @@ const handoverSecret = newHandoverSecret();
 // History reads with a reader of its own, so live sessions keep their budget (NFR-15).
 const historyReader = createTranscriptReader();
 const history = createHistory({
-  read: (sessions) => historyReader.enrich(sessions),
+  read: (sessions, extras) => historyReader.enrich(sessions, extras),
   // The drive type is checked before the folder is touched, so network folders never are.
   checker: () => localFolderChecker(driveType),
 });

@@ -1,4 +1,5 @@
 import type { SessionUsage } from "../shared/protocol.js";
+import type { FolderTotals, UsageTotals } from "../shared/usage-summary.js";
 import {
   readReply,
   UNREACHABLE,
@@ -116,7 +117,33 @@ export interface HistoryPageView {
   total: number;
   allTotal: number;
   folders: HistoryFolderView[];
+  /** The chosen folder's totals (FR-53). */
+  totals?: FolderTotals;
   sessions: HistoryEntryView[];
+}
+
+function readTotals(data: unknown): { totals?: FolderTotals } {
+  if (
+    !isObject(data) ||
+    !isObject(data.usage) ||
+    typeof data.lastActivityAt !== "number" ||
+    typeof data.sessions !== "number" ||
+    typeof data.counted !== "number" ||
+    (data.state !== "counting" &&
+      data.state !== "done" &&
+      data.state !== "failed")
+  )
+    return {};
+  return {
+    totals: {
+      firstStartedAt: numberOrNull(data.firstStartedAt),
+      lastActivityAt: data.lastActivityAt,
+      sessions: data.sessions,
+      counted: data.counted,
+      state: data.state,
+      usage: data.usage as unknown as UsageTotals,
+    },
+  };
 }
 
 export function readHistoryPage(data: unknown): HistoryPageView | null {
@@ -173,6 +200,7 @@ export function readHistoryPage(data: unknown): HistoryPageView | null {
     pages,
     total,
     allTotal: numberOrNull(data.allTotal) ?? total,
+    ...readTotals(data.totals),
     folders,
     sessions,
   };
