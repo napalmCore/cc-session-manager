@@ -33,6 +33,22 @@ test.describe("focus after changing view (0025)", () => {
     ).toBeFocused();
   });
 
+  test("goes to the last view's heading after two quick changes", async ({
+    page,
+  }) => {
+    // From a link, since starting on the main heading would hide a wrong result.
+    await link(page, "Sessions").focus();
+    await page.evaluate(async () => {
+      window.location.hash = "#search";
+      await new Promise((done) => requestAnimationFrame(done));
+      window.location.hash = "#history";
+    });
+    const heading = page.locator("#history-title");
+    await expect(heading).toBeFocused();
+    await page.waitForTimeout(600);
+    await expect(heading).toBeFocused();
+  });
+
   test("stays where the user has already moved it", async ({ page }) => {
     await link(page, "Search").click();
     const box = page.getByRole("searchbox");
