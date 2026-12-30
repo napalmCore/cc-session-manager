@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   askHandover,
+  askStop,
   createLock,
   differentVersionMessage,
   handoverProof,
@@ -31,6 +32,7 @@ let server: RunningServer;
 let secret: string;
 let clock: number;
 const onHandover = vi.fn<(identities: Identity[]) => void>();
+const onStop = vi.fn();
 
 function post(
   body: string,
@@ -105,9 +107,10 @@ beforeEach(async () => {
   secret = newHandoverSecret();
   clock = 1_000_000;
   onHandover.mockReset();
+  onStop.mockReset();
   server = await startServer({
     preferredPort: 0,
-    handover: { secret, onHandover },
+    handover: { secret, onHandover, onStop },
     now: () => clock,
   });
 });
@@ -426,5 +429,40 @@ describe("the message when a running dashboard refuses (BUG-41, review of #106)"
     expect(message).toContain(
       `If no dashboard of yours is running, delete ${lock}`,
     );
+  });
+});
+
+describe("the request behind --stop (FR-52)", () => {
+  const postTo = async (body: unknown, headers: Record<string, string> = {}) =>
+    (
+      await fetch(`http://127.0.0.1:${String(server.port)}/api/stop`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify(body),
+      })
+    ).status;
+  const nonce = "b".repeat(64);
+  const stop = () => ({ nonce, proof: handoverProof(secret, "stop", nonce) });
+
+  it("stops the dashboard, once it has answered", async () => {
+    expect(await askStop(lockFor())).toBe(true);
+    await vi.waitFor(() => {
+      expect(onStop).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("refuses a wrong secret, a hand-over's proof, a repeat, and a web page", async () => {
+    expect(await askStop({ ...lockFor(), secret: newHandoverSecret() })).toBe(
+      false,
+    );
+    const handOver = { nonce, proof: handoverProof(secret, "client", nonce) };
+    expect(await postTo(handOver)).toBe(403);
+    expect(await postTo(stop(), { Origin: "http://127.0.0.1:1" })).toBe(403);
+    expect(await postTo({ ...stop(), extra: 1 })).toBe(403);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(onStop).not.toHaveBeenCalled();
+
+    expect(await postTo(stop())).toBe(200);
+    expect(await postTo(stop())).toBe(403);
   });
 });

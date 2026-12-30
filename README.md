@@ -22,13 +22,19 @@ pnpm build
 pnpm start
 ```
 
-The tool starts a server on `127.0.0.1` and opens the dashboard in your browser with a one-time sign-in link. The link works once, for 2 minutes. If no browser opens, it prints the link instead; on macOS and Linux it always prints it. Press Ctrl+C in its terminal to stop it. Starting it again while it runs opens the running one instead.
+The tool starts a server on `127.0.0.1` and opens the dashboard in your browser with a one-time sign-in link. The link works once, for 2 minutes. If no browser opens, it prints the link instead; on macOS and Linux it always prints it. Press Ctrl+C in its terminal to stop it, or run `pnpm start --stop` from another. Starting it again while it runs opens the running one instead.
 
 The dashboard runs on port 4780. If another program uses that port, the tool says so and stops; start it with `--port <number>` to use another. `--help` lists the options.
 
+### Start it at login
+
+`pnpm start --install-autostart` makes the dashboard start by itself when you next sign in to your computer. It starts quietly, with no window or browser tab: run `pnpm start` to open it, signed in, and `pnpm start --stop` to stop it. Add `--port <number>` to use another port. `pnpm start --remove-autostart` undoes it.
+
+It adds one file for your user only: a shortcut in the Startup folder on Windows, a LaunchAgent on macOS, or a systemd user unit on Linux, which starts with your desktop. If you move the project folder, Node.js, or `claude`, run `--install-autostart` again. If the dashboard isn't there after you sign in, run `pnpm start` to see why.
+
 ### Install it as an app
 
-In Chrome or Edge, use the install button in the address bar, or the menu's **Install app**; in Safari on macOS, use **File > Add to Dock**. The app opens in its own window. It can't start the tool itself: if the tool isn't running, it says how to start it. Each start signs in for that run only: in Chrome and Edge, the link the tool opens in your browser signs the app in too, so you can close that tab. A Safari app keeps its own sign-in, so open the link in it. **Sign out everywhere** on the page signs out every tab and app until the next link.
+In Chrome or Edge, use the install button in the address bar, or the menu's **Install app**; in Safari on macOS, use **File > Add to Dock**. The app opens in its own window. It can't start the tool itself, so starting it at login helps: if the tool isn't running, it says how to start it. Each start signs in for that run only: in Chrome and Edge, the link the tool opens in your browser signs the app in too, so you can close that tab. A Safari app keeps its own sign-in, so open the link in it. **Sign out everywhere** on the page signs out every tab and app until the next link.
 
 On a computer shared with other users, any of them can listen on the dashboard's port while the tool is stopped, and a page they serve there could stay in your browser and catch your next sign-in link. Start the tool with an unusual `--port` on such a computer, and if a sign-in link ever says it was already used when you didn't use it, clear the site's data for `127.0.0.1` in your browser's settings and start the tool again.
 

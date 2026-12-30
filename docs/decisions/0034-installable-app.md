@@ -1,6 +1,6 @@
 # 0034: Install the dashboard as an app, for 0.7.0
 
-- **Status:** Accepted
+- **Status:** Accepted; [0039](0039-start-at-login.md) later added starting at login to 0.7.0
 - **Date:** 2026-12-01
 - **Follows:** [0033](0033-session-titles.md)
 - **Adds:** FR-48, FR-49, FR-50, and C-26 in [requirements.md](../requirements.md)

@@ -2,6 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { DEFAULT_PORT, POLL_INTERVAL_MS } from "../shared/constants.js";
 import { sessionKeys } from "../shared/notifications.js";
@@ -11,6 +12,11 @@ import {
   FRESHNESS_MS,
   type LeftoverHooks,
 } from "./actions.js";
+import {
+  installAutostart,
+  lastingNodePath,
+  removeAutostart,
+} from "./autostart.js";
 import {
   CLOSE_WAIT_MS,
   createEndExecutors,
@@ -30,6 +36,7 @@ import {
   removeLock,
   removeStaleLock,
   askHandover,
+  stopRunning,
 } from "./instance.js";
 import {
   HANDOVER_LINK_NOTE,
@@ -85,9 +92,15 @@ import { createTranscriptReader, transcriptExists } from "./transcripts.js";
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const USAGE = `Usage: cc-session-manager [--port <number>]
+const USAGE = `Usage: cc-session-manager [--port <number>] [option]
 
-  --port <number>    Run the dashboard on this port instead of ${String(DEFAULT_PORT)}.`;
+  --port <number>        Run the dashboard on this port instead of ${String(DEFAULT_PORT)}.
+  --stop                 Stop the running dashboard.
+  --install-autostart    Start the dashboard quietly when you sign in to this computer.
+                         With --port, on that port.
+  --remove-autostart     Stop starting it at sign-in.
+  --background           Start without opening a browser. Used at sign-in.
+  --help                 Show this.`;
 
 // Options (FR-50). Anything else is refused, so a typo doesn't start the tool unnoticed.
 let parsed;
@@ -95,6 +108,10 @@ try {
   parsed = parseArgs({
     options: {
       port: { type: "string" },
+      stop: { type: "boolean" },
+      "install-autostart": { type: "boolean" },
+      "remove-autostart": { type: "boolean" },
+      background: { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
     strict: true,
@@ -117,13 +134,58 @@ if (parsed.port !== undefined) {
   }
 }
 
+const modes = (
+  ["stop", "install-autostart", "remove-autostart", "background"] as const
+).filter((name) => parsed[name] === true);
+if (modes.length > 1) {
+  console.error(`Use only one of --${modes.join(" and --")}.\n\n${USAGE}`);
+  process.exit(1);
+}
+const mode = modes[0];
+if (
+  parsed.port !== undefined &&
+  (mode === "stop" || mode === "remove-autostart")
+) {
+  console.error(`--port can't be used with --${mode}.\n\n${USAGE}`);
+  process.exit(1);
+}
+/** Started at sign-in: no browser, and no sign-in link printed, since output may be kept (FR-52). */
+const quiet = mode === "background";
+
 const programs = resolvePrograms();
+if (mode === "install-autostart" || mode === "remove-autostart") {
+  const options = {
+    powershell: programs.powershell,
+    command: {
+      node: lastingNodePath(process.execPath),
+      cli: fileURLToPath(import.meta.url),
+      ...(parsed.port === undefined ? {} : { port }),
+    },
+  };
+  const result =
+    mode === "install-autostart"
+      ? await installAutostart(options)
+      : await removeAutostart(options);
+  (result.ok ? console.log : console.error)(result.message);
+  if (result.ok && mode === "install-autostart" && programs.claude === null) {
+    console.log(
+      "Claude Code's program wasn't found, so the dashboard won't list sessions. Once claude runs from this terminal, run --install-autostart again.",
+    );
+  }
+  process.exit(result.ok ? 0 : 1);
+}
 const dataFolder = dataDirectory();
 // On macOS and Linux the folder holds the hand-over secret, so it must be the user's alone (FR-41).
 const unsafeFolder = secureDataFolder(dataFolder);
 if (unsafeFolder !== null) {
   console.error(unsafeFolder);
   process.exit(1);
+}
+
+if (mode === "stop") {
+  const result = await stopRunning(dataFolder);
+  (result.ok ? console.log : console.error)(result.message);
+  process.exit(result.ok ? 0 : 1);
 }
 
 // The session this start came from, if any, so it's protected from Stop, Delete, and End (FR-22).
@@ -181,6 +243,7 @@ const handOver = async (): Promise<boolean> => {
           `It keeps its port, so --port ${String(port)} applies the next time it starts.`,
         );
       }
+      if (quiet) return true;
       await openBrowser(link, {
         note: HANDOVER_LINK_NOTE,
         redirectFolder: dataFolder,
@@ -283,6 +346,9 @@ try {
           sweepRedirectFiles(dataFolder);
         }, HANDOVER_LINK_MS + 1_000).unref();
       },
+      onStop: () => {
+        shutdown();
+      },
     },
   });
 } catch (error) {
@@ -298,7 +364,7 @@ try {
       // A later start finds no lock, and says the port is in use.
     }
     console.error(
-      `cc-session-manager seems to be running at http://127.0.0.1:${String(port)} but didn't answer. Wait a moment and start again, or stop it with Ctrl+C in its terminal. If no dashboard of yours is running, delete ${lockPath(dataFolder)} and start again.`,
+      `cc-session-manager seems to be running at http://127.0.0.1:${String(port)} but didn't answer. Wait a moment and start again, or stop it with --stop, or with Ctrl+C in its terminal. If no dashboard of yours is running, delete ${lockPath(dataFolder)} and start again.`,
     );
     process.exit(1);
   }
@@ -502,21 +568,26 @@ poller.start();
 console.log(
   `cc-session-manager is running at http://${server.address}:${String(server.port)}`,
 );
-console.log("Press Ctrl+C to stop.");
-
-// The first link always has a time limit, whether or not a browser opens (M1).
-server.limitLoginLink(PRINTED_LINK_MS);
-void openBrowser(server.loginUrl, {
-  note: PRINTED_LINK_NOTE,
-  beforePrint: () => {
-    server.limitLoginLink(PRINTED_LINK_MS);
-  },
-  redirectFolder: dataFolder,
-  lifetimeMs: PRINTED_LINK_MS,
-});
+if (quiet) {
+  // No one gets the first link, so it never works. A later start hands over a new one.
+  server.limitLoginLink(0);
+  console.log("Run cc-session-manager to open it, or with --stop to stop it.");
+} else {
+  console.log("Press Ctrl+C to stop.");
+  // The first link always has a time limit, whether or not a browser opens (M1).
+  server.limitLoginLink(PRINTED_LINK_MS);
+  void openBrowser(server.loginUrl, {
+    note: PRINTED_LINK_NOTE,
+    beforePrint: () => {
+      server.limitLoginLink(PRINTED_LINK_MS);
+    },
+    redirectFolder: dataFolder,
+    lifetimeMs: PRINTED_LINK_MS,
+  });
+}
 
 let stopping = false;
-const shutdown = () => {
+function shutdown() {
   if (stopping) return;
   stopping = true;
   poller.stop();
@@ -525,7 +596,7 @@ const shutdown = () => {
   // Every link dies with the dashboard, so its redirect files go too.
   sweepRedirectFiles(dataFolder, Infinity);
   void server.close().finally(() => process.exit(0));
-};
+}
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
 // Closing the terminal on macOS and Linux, so the lock isn't left behind (review of #106).

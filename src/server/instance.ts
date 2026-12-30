@@ -38,7 +38,7 @@ const handoverResponseSchema = z.object({
  */
 export function handoverProof(
   secret: string,
-  side: "client" | "server",
+  side: "client" | "server" | "stop" | "stopping",
   nonce: string,
 ): string {
   return createHmac("sha256", secret).update(`${side}:${nonce}`).digest("hex");
@@ -60,7 +60,7 @@ export function newHandoverSecret(): string {
  * clear it too (review of #106).
  */
 export function differentVersionMessage(port: number, lock: string): string {
-  return `A different version of cc-session-manager seems to be running at http://127.0.0.1:${String(port)}. Stop it with Ctrl+C in its terminal, then start again. If no dashboard of yours is running, delete ${lock} and start again.`;
+  return `A different version of cc-session-manager seems to be running at http://127.0.0.1:${String(port)}. Stop it with --stop, or with Ctrl+C in its terminal, then start again. If no dashboard of yours is running, delete ${lock} and start again.`;
 }
 
 export function lockPath(directory: string): string {
@@ -121,6 +121,94 @@ export function processAlive(pid: number): boolean {
 
 export function removeStaleLock(directory: string): void {
   rmSync(lockPath(directory), { force: true });
+}
+
+/**
+ * Asks the running dashboard to stop (FR-52), with a proof only for that, so a hand-over's can't
+ * be used for it. True once it answers, with its own proof, that it's stopping.
+ */
+export function askStop(lock: InstanceLock): Promise<boolean> {
+  const nonce = randomBytes(32).toString("hex");
+  const body = JSON.stringify({
+    nonce,
+    proof: handoverProof(lock.secret, "stop", nonce),
+  });
+  return new Promise((resolve) => {
+    const req = request(
+      {
+        host: "127.0.0.1",
+        port: lock.port,
+        method: "POST",
+        path: "/api/stop",
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Length": Buffer.byteLength(body),
+        },
+        timeout: HANDOVER_TIMEOUT_MS,
+      },
+      (res) => {
+        let text = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk: string) => {
+          text += chunk;
+          if (text.length > MAX_RESPONSE) req.destroy();
+        });
+        res.on("end", () => {
+          try {
+            const { proof } = z
+              .object({ proof: z.string().regex(HEX_64) })
+              .parse(JSON.parse(text));
+            resolve(
+              res.statusCode === 200 &&
+                proofMatches(
+                  proof,
+                  handoverProof(lock.secret, "stopping", nonce),
+                ),
+            );
+          } catch {
+            resolve(false);
+          }
+        });
+        res.on("error", () => {
+          resolve(false);
+        });
+      },
+    );
+    req.on("timeout", () => req.destroy());
+    req.on("error", () => {
+      resolve(false);
+    });
+    req.end(body);
+  });
+}
+
+/** Stops the running dashboard, for --stop, and says what happened. */
+export async function stopRunning(
+  directory: string,
+  waitMs = 10_000,
+): Promise<{ ok: boolean; message: string }> {
+  const lock = readLock(directory);
+  if (lock === null || !processAlive(lock.pid)) {
+    return { ok: true, message: "cc-session-manager isn't running." };
+  }
+  if (await askStop(lock)) {
+    const deadline = Date.now() + waitMs;
+    while (Date.now() < deadline) {
+      // The lock goes as it stops, and its process soon after.
+      if (!processAlive(lock.pid)) {
+        return { ok: true, message: "cc-session-manager stopped." };
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return {
+      ok: false,
+      message: "cc-session-manager is taking long to stop. Check again soon.",
+    };
+  }
+  return {
+    ok: false,
+    message: `The dashboard at http://127.0.0.1:${String(lock.port)} didn't accept the request to stop. It may be busy, or a version without --stop: stop it with Ctrl+C in its terminal. If no dashboard of yours is running, delete ${lockPath(directory)}.`,
+  };
 }
 
 /**
