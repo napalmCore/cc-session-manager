@@ -38,20 +38,25 @@ export function actionKey(session: SessionView): string | undefined {
 const isLiveInteractive = (session: SessionView) =>
   session.kind === "interactive" && !session.finished;
 
-/** What a session Claude Code or the main list still has is, for History and search (0035). */
-export type ListedAs = "running" | "background" | "finished";
+/**
+ * What a session Claude Code or the main list still has is, for History and search (0035).
+ * "other" is listed but none of the rest, so only Fork is offered (0037).
+ */
+export type ListedAs = "running" | "background" | "finished" | "other";
 
-/** Undefined when none of them fits, so only Fork is offered. */
-export function listedAs(session: SessionView): ListedAs | undefined {
+export function listedAs(session: SessionView): ListedAs {
   if (isLiveInteractive(session)) return "running";
   if (session.kind === "background" && session.id !== undefined) {
     return "background";
   }
   if (session.kind === "interactive") return "finished";
-  return undefined;
+  return "other";
 }
 
-/** The action a past session offers beside Fork, matching what the server allows (0035). */
+/**
+ * The action a past session offers beside Fork, matching what the server allows (0035). There's
+ * none when `inList` is null, since the session may be running (0037).
+ */
 export function pastAction(past: {
   inList: boolean | null;
   listedAs?: ListedAs;
@@ -61,7 +66,7 @@ export function pastAction(past: {
   if (past.listedAs === "background") return "open";
   if (!past.folderUsable) return undefined;
   if (past.listedAs === "finished") return "resume";
-  return past.listedAs === undefined && past.inList !== true
+  return past.listedAs === undefined && past.inList === false
     ? "resume"
     : undefined;
 }

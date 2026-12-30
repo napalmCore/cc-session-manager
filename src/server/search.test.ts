@@ -13,6 +13,8 @@ import {
   type SearchStatus,
   snippetAround,
   visibleText,
+  PLACES_MS,
+  SESSIONS_WITH_SNIPPETS,
 } from "./search.js";
 
 const id = (n: number) =>
@@ -385,6 +387,127 @@ describe("query and text fold the same way (re-review of #63)", () => {
   });
 });
 
+const listedAsBackground = () =>
+  vi.fn((ids: string[]) =>
+    Promise.resolve(
+      new Map(
+        ids.map((sessionId) => [
+          sessionId,
+          {
+            inList: false,
+            listedAs: "background" as const,
+            openId: "abcd1234",
+            cleared: true as const,
+          },
+        ]),
+      ),
+    ),
+  );
+
+describe("what each result's session is (0037)", () => {
+  it("says so for every result, though only 100 get snippets and details", async () => {
+    const files = Array.from({ length: SESSIONS_WITH_SNIPPETS + 5 }, (_, n) =>
+      transcript(100 + n, [typed("needle")]),
+    );
+    const describe = vi.fn(() => Promise.resolve(new Map()));
+    const search = createSearch({
+      files: () => Promise.resolve(files),
+      places: listedAsBackground(),
+      describe,
+    });
+    const result = await finish(search, search.start("needle") ?? "");
+    const sessions = result.status === "done" ? result.sessions : [];
+    expect(sessions).toHaveLength(SESSIONS_WITH_SNIPPETS + 5);
+    expect(sessions.filter((hit) => hit.snippets.length === 0)).toHaveLength(5);
+    expect(sessions.every((hit) => hit.listedAs === "background")).toBe(true);
+    expect(describe).toHaveBeenCalledWith(
+      files.slice(0, SESSIONS_WITH_SNIPPETS).map((file) => file.sessionId),
+    );
+  });
+
+  it("leaves it out when it can't be checked, and still gives the details", async () => {
+    const search = createSearch({
+      files: () => Promise.resolve([transcript(8, [typed("needle")])]),
+      places: () => Promise.reject(new Error("no")),
+      describe: (ids) =>
+        Promise.resolve(
+          new Map(
+            ids.map((id) => [id, { folder: "C:\\x", lastActivityAt: 1 }]),
+          ),
+        ),
+    });
+    const result = await finish(search, search.start("needle") ?? "");
+    const hit = result.status === "done" ? result.sessions[0] : undefined;
+    expect(hit?.folder).toBe("C:\\x");
+    expect(hit).not.toHaveProperty("inList");
+  });
+
+  it("gives up on a check that never answers, or that throws at once", async () => {
+    for (const places of [
+      () => new Promise<never>(() => undefined),
+      () => {
+        throw new Error("no");
+      },
+    ]) {
+      const search = createSearch({
+        files: () => Promise.resolve([transcript(10, [typed("needle")])]),
+        timeMs: 100,
+        places,
+      });
+      const id = search.start("needle") ?? "";
+      const result = await vi.waitFor(
+        () => {
+          const poll = search.poll(id);
+          if (poll.status !== "done") throw new Error("still running");
+          return poll;
+        },
+        { timeout: PLACES_MS + 2_000, interval: 50 },
+      );
+      expect(result.sessions).toHaveLength(1);
+      expect(result.sessions[0]).not.toHaveProperty("inList");
+    }
+  });
+
+  it("says so for a search stopped by its time limit", async () => {
+    let clock = 0;
+    const files = [11, 12].map((n) => transcript(n, [typed("needle")]));
+    const search = createSearch({
+      files: () => Promise.resolve(files),
+      timeMs: 1000,
+      // Time passes once the first file is being read.
+      now: () => (clock += 400),
+      places: listedAsBackground(),
+      describe: () => new Promise(() => undefined),
+    });
+    const result = await finish(search, search.start("needle") ?? "");
+    if (result.status !== "done") throw new Error("not done");
+    expect(result.stopped).toBe(true);
+    expect(result.sessions.length).toBeGreaterThan(0);
+    expect(result.sessions.every((hit) => hit.listedAs === "background")).toBe(
+      true,
+    );
+  });
+
+  it("still says so when it takes longer than the search's whole limit", async () => {
+    const slow = () =>
+      new Promise<Map<string, { inList: boolean }>>((resolve) =>
+        setTimeout(() => {
+          resolve(new Map([[id(9), { inList: true }]]));
+        }, 300),
+      );
+    const search = createSearch({
+      files: () => Promise.resolve([transcript(9, [typed("needle")])]),
+      timeMs: 200,
+      places: slow,
+      describe: () => new Promise(() => undefined),
+    });
+    const result = await finish(search, search.start("needle") ?? "");
+    const hit = result.status === "done" ? result.sessions[0] : undefined;
+    expect(hit?.inList).toBe(true);
+    expect(hit).not.toHaveProperty("folder");
+  });
+});
+
 describe("details beside the results (FR-36)", () => {
   it("adds History's details to sessions with snippets, and still answers if that fails", async () => {
     const describe = vi.fn((ids: string[]) =>
@@ -395,17 +518,15 @@ describe("details beside the results (FR-36)", () => {
             {
               folder: "C:\\work",
               lastActivityAt: 42,
-              inList: false,
-              listedAs: "background" as const,
-              openId: "abcd1234",
-              cleared: true as const,
             },
           ]),
         ),
       ),
     );
+    const places = listedAsBackground();
     const search = createSearch({
       files: () => Promise.resolve([transcript(4, [typed("needle")])]),
+      places,
       describe,
     });
     const result = await finish(search, search.start("needle") ?? "");

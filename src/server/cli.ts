@@ -10,6 +10,7 @@ import {
   type ActionResult,
   createActionTracker,
   FRESHNESS_MS,
+  isListingStale,
   type LeftoverHooks,
 } from "./actions.js";
 import {
@@ -321,10 +322,13 @@ const history = createHistory({
 // Search reads History's list of transcripts, only while a search runs (FR-36, C-16).
 const search = createSearch({
   files: () => history.files(),
-  describe: (ids) => {
-    const { sessions, hidden } = poller.state();
-    return history.describe(ids, sessions, hidden);
+  places: (ids) => {
+    const state = poller.state();
+    // A list that's out of date can't say what's running, so the results say so (0037).
+    if (isListingStale(state)) return Promise.reject(new Error("stale"));
+    return history.places(ids, state.sessions, state.hidden);
   },
+  describe: (ids) => history.describe(ids),
 });
 let server: Awaited<ReturnType<typeof startServer>>;
 try {

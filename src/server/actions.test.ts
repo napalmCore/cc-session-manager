@@ -4,6 +4,7 @@ import {
   createActionTracker,
   FORCE_END_WINDOW_MS,
   FRESHNESS_MS,
+  isListingStale,
   NOT_RECORDED,
   OWN_ACTION_MS,
   type ActionExecutors,
@@ -979,5 +980,16 @@ describe("leftover programs (FR-27)", () => {
       release();
       expect((await first).outcome).toBe("succeeded");
     });
+  });
+});
+
+describe("an out-of-date session list (C-9, 0037)", () => {
+  it("is one that never loaded, failed last time, or is too old", () => {
+    const at = 1_000_000;
+    const fresh = { lastPollFailed: false, lastSuccessAt: at };
+    expect(isListingStale(fresh, at + FRESHNESS_MS)).toBe(false);
+    expect(isListingStale(fresh, at + FRESHNESS_MS + 1)).toBe(true);
+    expect(isListingStale({ ...fresh, lastPollFailed: true }, at)).toBe(true);
+    expect(isListingStale({ ...fresh, lastSuccessAt: null }, at)).toBe(true);
   });
 });

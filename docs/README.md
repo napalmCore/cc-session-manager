@@ -53,7 +53,7 @@ SDLC records for cc-session-manager, a tool for managing and monitoring Claude C
 | [0023](decisions/0023-iteration-4-plan.md)              | Close iteration 3, and iteration 4 scope            | Accepted                                  |
 | [0024](decisions/0024-iteration-4-requirements.md)      | Iteration 4 requirements choices                    | Accepted                                  |
 | [0025](decisions/0025-iteration-4-design.md)            | Iteration 4 design choices                          | Accepted                                  |
-| [0026](decisions/0026-iteration-4-page.md)              | How the iteration 4 page works                      | Accepted                                  |
+| [0026](decisions/0026-iteration-4-page.md)              | How the iteration 4 page works                      | Accepted, amended by 0035                 |
 | [0027](decisions/0027-iteration-5-plan.md)              | Close iteration 4, and iterations 5 and 6 scope     | Accepted                                  |
 | [0028](decisions/0028-iteration-5-requirements.md)      | Iteration 5 requirements choices                    | Accepted                                  |
 | [0029](decisions/0029-iteration-5-design.md)            | Iteration 5 design choices                          | Accepted                                  |
@@ -62,6 +62,7 @@ SDLC records for cc-session-manager, a tool for managing and monitoring Claude C
 | [0032](decisions/0032-iteration-6-design.md)            | Iteration 6 design choices                          | Accepted                                  |
 | [0033](decisions/0033-session-titles.md)                | Session titles, for 0.6.0                           | Accepted                                  |
 | [0034](decisions/0034-installable-app.md)               | Install the dashboard as an app, for 0.7.0          | Accepted                                  |
-| [0035](decisions/0035-history-actions.md)               | What History and Search offer for listed sessions   | Accepted                                  |
+| [0035](decisions/0035-history-actions.md)               | What History and Search offer for listed sessions   | Accepted, amended by 0037                 |
 | [0036](decisions/0036-cleared-conversations.md)         | What History and Search offer after `/clear`        | Accepted                                  |
+| [0037](decisions/0037-unchecked-results.md)             | What results offer when a status isn't known        | Accepted                                  |
 | [0039](decisions/0039-start-at-login.md)                | Start the dashboard at login, for 0.7.0             | Accepted                                  |

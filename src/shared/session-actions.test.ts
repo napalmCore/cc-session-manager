@@ -45,19 +45,24 @@ describe("History and search results (0035)", () => {
     expect(listedAs(background())).toBe("background");
     expect(listedAs(background("done"))).toBe("background");
     // Without a short ID it can't be opened.
-    expect(
-      listedAs(view({ sessionId: SESSION_ID, kind: "background" })),
-    ).toBeUndefined();
+    expect(listedAs(view({ sessionId: SESSION_ID, kind: "background" }))).toBe(
+      "other",
+    );
   });
 
   it.each([
     ["not listed", { inList: false }, "resume"],
-    ["with no details", { inList: null }, "resume"],
+    ["that couldn't be checked", { inList: null }, undefined],
+    [
+      "hidden, of another kind",
+      { inList: false, listedAs: "other" },
+      undefined,
+    ],
     ["finished", { inList: true, listedAs: "finished" }, "resume"],
     ["running", { inList: true, listedAs: "running" }, undefined],
     ["background", { inList: true, listedAs: "background" }, "open"],
     ["hidden background", { inList: false, listedAs: "background" }, "open"],
-    ["listed, of an unknown kind", { inList: true }, undefined],
+    ["listed, of another kind", { inList: true, listedAs: "other" }, undefined],
   ] as const)("offers the right action for one %s", (_label, past, action) => {
     expect(pastAction({ ...past, folderUsable: true })).toBe(action);
     // Only Open works without the session's folder.

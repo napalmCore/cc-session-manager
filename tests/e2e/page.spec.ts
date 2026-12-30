@@ -455,6 +455,68 @@ test.describe("what a listed session offers in History (0035)", () => {
     expect(requests.at(-1)).toEqual({ action: "resume", key: LISTED_PAST_ID });
   });
 
+  test("focus moves to the row when a refresh takes away the focused button, which keeps its label while it runs (0037)", async ({
+    page,
+  }) => {
+    const usage = { groups: [], counting: true, cost: 0, unpriced: [] };
+    show({ inList: false, usage });
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/api/actions", async (route) => {
+      const { action } = route.request().postDataJSON() as { action: string };
+      if (action === "resume") await held;
+      await route.continue();
+    });
+    await open(page);
+    await views(page).getByRole("link", { name: "History" }).click();
+    const buttons = page
+      .getByRole("group", { name: /"Tidy the sample"/ })
+      .getByRole("button");
+    await expect(buttons).toHaveText(["Resume", "Fork…"]);
+    await buttons.first().focus();
+    await page.keyboard.press("Enter");
+    await expect(buttons.first()).toHaveText(/Resuming…/);
+
+    // The next read, 5 seconds later, finds it running.
+    show({ inList: true, listedAs: "running" });
+    await expect(page.getByText("It's still running")).toBeVisible({
+      timeout: 10_000,
+    });
+    await expect(buttons.first()).toHaveText(/Resuming…/);
+    await expect(buttons.first()).toBeFocused();
+
+    // The user has scrolled away meanwhile, and the page doesn't jump back.
+    await page.evaluate(() => {
+      document.body.style.paddingBottom = "3000px";
+      window.scrollTo(0, 2000);
+    });
+    release();
+    await expect(buttons).toHaveText(["Fork…"]);
+    await expect(
+      page.locator(`[data-session-key="${LISTED_PAST_ID}"]`),
+    ).toBeFocused();
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(1500);
+  });
+
+  test("focus moves to the heading when a refresh takes away the whole row (0037)", async ({
+    page,
+  }) => {
+    const usage = { groups: [], counting: true, cost: 0, unpriced: [] };
+    show({ inList: false, usage });
+    await open(page);
+    await views(page).getByRole("link", { name: "History" }).click();
+    const row = page.getByRole("group", { name: /"Tidy the sample"/ });
+    await row.getByRole("button", { name: "Resume" }).focus();
+
+    show({ sessionId: "99999999-9999-4999-8999-999999999999", title: "Other" });
+    await expect(row).toHaveCount(0, { timeout: 10_000 });
+    await expect(
+      page.getByRole("heading", { name: "History (52)" }),
+    ).toBeFocused();
+  });
+
   test("only Open for a background session whose folder has gone", async ({
     page,
   }) => {
@@ -517,6 +579,52 @@ test.describe("Search (FR-36)", () => {
     await expect(page.locator("[data-announcer]")).toHaveText(
       "1 conversation matches.",
     );
+  });
+
+  test("opens a background session from a result, and offers only Fork when it can't be checked (0037)", async ({
+    page,
+  }) => {
+    const hit = (sessionId: string, title: string) => ({
+      sessionId,
+      title,
+      count: 1,
+      snippets: ["needle"],
+      folder: "C:\\repos\\old",
+      lastActivityAt: Date.now() - HOUR,
+    });
+    polls = [
+      {
+        status: "done",
+        filesDone: 2,
+        filesTotal: 2,
+        stopped: false,
+        sessions: [
+          {
+            ...hit(PAST_ID, "In the background"),
+            inList: false,
+            listedAs: "background",
+            openId: "abcd1234",
+          },
+          hit(LISTED_PAST_ID, "Unchecked"),
+        ],
+      },
+    ];
+    await open(page);
+    await views(page).getByRole("link", { name: "Search" }).click();
+    await page.getByRole("searchbox").fill("needle");
+    await page.getByRole("searchbox").press("Enter");
+
+    await expect(
+      page.getByRole("group", { name: /"Unchecked"/ }).getByRole("button"),
+    ).toHaveText(["Fork…"]);
+    await expect(
+      page.getByText("Couldn't check whether it's still running"),
+    ).toHaveCount(1);
+    const row = page.getByRole("group", { name: /"In the background"/ });
+    await expect(row.getByRole("button")).toHaveText(["Open", "Fork…"]);
+    await row.getByRole("button", { name: "Open" }).click();
+    await expect(page.getByText("Open: Done.")).toBeVisible();
+    expect(requests.at(-1)).toEqual({ action: "open", key: "abcd1234" });
   });
 
   test("cancels a running search when asked, and when leaving the view", async ({

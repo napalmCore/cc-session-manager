@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import type { ListedAs } from "../shared/session-actions.js";
+import type { Listed } from "./history.js";
 
 /** Query length after trimming (0025). */
 export const MIN_QUERY = 2;
@@ -12,6 +13,8 @@ export const SNIPPET_LENGTH = 160;
 export const SESSIONS_WITH_SNIPPETS = 100;
 /** A search stops after this long with what it has (NFR-15). */
 export const SEARCH_TIME_MS = 30_000;
+/** Checking what's running gets at least this long, even if the search used all its time (0037). */
+export const PLACES_MS = 2_000;
 /** Results are kept this long after they're ready, unless fetched or cancelled sooner (C-16). */
 export const RESULTS_KEPT_MS = 60_000;
 /** A single transcript line longer than this is skipped, so memory and work stay bounded. */
@@ -28,11 +31,12 @@ export interface SearchHit {
   sessionId: string;
   count: number;
   snippets: string[];
-  /** From History, for the sessions with snippets: where and when, and whether it's listed. */
+  /** From History, for the sessions with snippets: where and when. */
   folder?: string | null;
   /** The session's title, from History (0033). */
   title?: string;
   lastActivityAt?: number | null;
+  /** For every result, whether the main list has it. Absent if that couldn't be checked (0037). */
   inList?: boolean;
   /** What the session is, when it's still listed (0035). */
   listedAs?: ListedAs;
@@ -47,10 +51,6 @@ export interface SearchDetails {
   folder: string | null;
   title?: string;
   lastActivityAt: number | null;
-  inList: boolean;
-  listedAs?: ListedAs;
-  openId?: string;
-  cleared?: true;
   folderUsable?: boolean;
 }
 
@@ -233,8 +233,32 @@ export interface SearchOptions {
   timeMs?: number;
   /** For tests: how long unfetched results are kept. */
   keptMs?: number;
+  /** Where these sessions stand beside the ones listed, read once a search is done (0037). */
+  places?: (sessionIds: string[]) => Promise<Map<string, Listed>>;
   /** History's details for these sessions, read once a search is done. */
   describe?: (sessionIds: string[]) => Promise<Map<string, SearchDetails>>;
+}
+
+/** What the work gives, or null if it fails or takes longer than this. */
+async function within<T>(
+  work: () => Promise<T>,
+  ms: number,
+): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work(),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => {
+          resolve(null);
+        }, ms);
+      }),
+    ]);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -371,45 +395,33 @@ export function createSearch(options: SearchOptions) {
         break;
       }
     }
-    // The sessions shown with snippets get History's details, so results can be used (FR-36).
-    if (options.describe !== undefined && run.withSnippets > 0) {
-      const shown = [...run.hits.values()].filter(
-        (hit) => hit.snippets.length > 0,
-      );
-      // Held to the search's own time limit, so a busy History can't hold up the results.
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        const details = await Promise.race([
-          options.describe(shown.map((hit) => hit.sessionId)),
-          new Promise<never>((_, reject) => {
-            timer = setTimeout(
-              () => {
-                reject(new Error("timed out"));
-              },
-              Math.max(0, deadline - now()),
-            );
-          }),
-        ]);
-        if (run.cancelled) return;
-        for (const hit of shown) {
-          const found = details.get(hit.sessionId);
-          if (found === undefined) continue;
-          hit.folder = found.folder;
-          if (found.title !== undefined) hit.title = found.title;
-          hit.lastActivityAt = found.lastActivityAt;
-          hit.inList = found.inList;
-          if (found.listedAs !== undefined) hit.listedAs = found.listedAs;
-          if (found.openId !== undefined) hit.openId = found.openId;
-          if (found.cleared !== undefined) hit.cleared = found.cleared;
-          if (found.folderUsable !== undefined)
-            hit.folderUsable = found.folderUsable;
-        }
-      } catch {
-        // Results still show, without their details.
-      } finally {
-        clearTimeout(timer);
-      }
+    if (run.hits.size > 0) {
+      const hits = [...run.hits.values()];
+      const shown = hits.filter((hit) => hit.snippets.length > 0);
+      const left = Math.max(0, deadline - now());
+      // Every result says whether its session is listed, which decides its actions (0037). The
+      // ones with snippets also get History's details (FR-36). Each is held to its own limit, so
+      // a busy History can't hold up the results, which still show without what's missing.
+      const { places: placesOf, describe } = options;
+      const [places, details] = await Promise.all([
+        placesOf === undefined
+          ? null
+          : within(
+              () => placesOf(hits.map((hit) => hit.sessionId)),
+              Math.max(left, PLACES_MS),
+            ),
+        describe === undefined || shown.length === 0
+          ? null
+          : within(() => describe(shown.map((hit) => hit.sessionId)), left),
+      ]);
       if (run.cancelled) return;
+      for (const hit of hits) {
+        Object.assign(
+          hit,
+          places?.get(hit.sessionId),
+          details?.get(hit.sessionId),
+        );
+      }
     }
     run.done = true;
     // Unfetched results are dropped after a minute, whether or not anything asks again (C-16).
