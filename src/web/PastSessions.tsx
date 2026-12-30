@@ -10,7 +10,7 @@ import {
   type SessionAction,
 } from "../shared/session-actions.js";
 import { folderName } from "../shared/notifications.js";
-import { sessionUsageLines } from "../shared/usage-summary.js";
+import { sessionUsageLines, totalCostLine } from "../shared/usage-summary.js";
 import cssClasses from "./App.module.css";
 import {
   postAction,
@@ -26,6 +26,7 @@ import {
   HistoryFolders,
   type FolderChoice,
 } from "./HistoryFolders.js";
+import { FolderTotals } from "./FolderTotals.js";
 import type { ForkTargetView } from "./StartDialog.js";
 import { useKeepFocus } from "./keep-focus.js";
 
@@ -241,9 +242,13 @@ export function HistoryView(
   // Only the latest request's reply is shown, so a late refresh can't replace a newer page.
   const latest = useRef(0);
   const shown = useRef<HistoryTarget | null>(null);
+  // Set when a folder is chosen, until its totals are announced, once (FR-53).
+  const totalsToAnnounce = useRef(false);
+  // Counts the answers, so a failed refresh is followed by another as a good one is (#145).
+  const [answers, setAnswers] = useState(0);
 
   const load = useCallback(
-    async (wanted: HistoryTarget) => {
+    async (wanted: HistoryTarget, chosen = false) => {
       latest.current += 1;
       const ticket = latest.current;
       const ask = async ({ folder, page }: HistoryTarget) => {
@@ -267,6 +272,7 @@ export function HistoryView(
         focusHeading.current = false;
       }
       setLoading(false);
+      setAnswers((count) => count + 1);
       if (read === null) {
         setError(reply.message);
         focusHeading.current = false;
@@ -283,6 +289,11 @@ export function HistoryView(
       setTarget(now);
       onFolder(now.folder);
       setData(read);
+      if (chosen) totalsToAnnounce.current = true;
+      if (totalsToAnnounce.current && read.totals?.state === "done") {
+        totalsToAnnounce.current = false;
+        announce(`Folder totals counted. ${totalCostLine(read.totals.usage)}.`);
+      }
       if (gone) {
         const message =
           "No sessions are left in that folder. Showing all folders.";
@@ -296,7 +307,7 @@ export function HistoryView(
   // Read once on opening; after that, what's asked for is read by `go` and the refresh below.
   const first = useRef(target);
   useEffect(() => {
-    void load(first.current);
+    void load(first.current, true);
     return () => {
       // An answer that comes after leaving History changes nothing.
       latest.current += 1;
@@ -312,8 +323,10 @@ export function HistoryView(
   }, [data, loading]);
 
   // Usage fills in over the reader's polls, so the page is read again while it's counting.
+  const totals = data?.totals;
   const counting =
-    data?.sessions.some((entry) => entry.usage?.counting === true) ?? false;
+    (totals !== undefined && totals.state !== "done") ||
+    (data?.sessions.some((entry) => entry.usage?.counting === true) ?? false);
   useEffect(() => {
     // Not while something else is being read, since its answer would be dropped.
     if (!counting || loading) return;
@@ -323,14 +336,14 @@ export function HistoryView(
     return () => {
       window.clearTimeout(timer);
     };
-  }, [counting, data, loading, load]);
+  }, [counting, answers, loading, load]);
 
-  const go = (to: HistoryTarget) => {
+  const go = (to: HistoryTarget, chosen = false) => {
     focusHeading.current = true;
     setNotice(null);
     setLoading(true);
     setTarget(to);
-    void load(to);
+    void load(to, chosen);
   };
   const turn = (to: number) => {
     // Presses while a page loads are ignored, rather than disabling the button, so it keeps focus.
@@ -340,7 +353,7 @@ export function HistoryView(
   const choose = (folder: FolderChoice) => {
     // Kept at once, so it's there even if the user leaves before the answer comes.
     onFolder(folder);
-    go({ folder, page: 0 });
+    go({ folder, page: 0 }, true);
   };
   const oneFolder = data !== null && data.folder !== undefined;
 
@@ -386,6 +399,13 @@ export function HistoryView(
           <p role="alert" className={styles.result} data-outcome="failed">
             {error}
           </p>
+        )}
+        {totals !== undefined && (
+          <FolderTotals
+            totals={totals}
+            failed={error !== null}
+            now={props.now}
+          />
         )}
         {data !== null && data.total === 0 && <p>No past sessions.</p>}
         {data !== null && data.sessions.length > 0 && (

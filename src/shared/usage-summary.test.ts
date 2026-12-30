@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { SessionUsage, SessionView, UsageGroup } from "./protocol.js";
 import {
   ESTIMATE_NOTE,
+  folderTotalsLines,
   formatCost,
   formatTokens,
   priceDateLabel,
@@ -244,6 +245,41 @@ describe("usage totals", () => {
     );
     expect(totalsLines(usageTotals([session()]))[2]).toBe(
       "1 session has no usage.",
+    );
+  });
+});
+
+describe("a folder's totals (FR-53)", () => {
+  const totals = (state: "counting" | "done" | "failed") => ({
+    firstStartedAt: 1,
+    lastActivityAt: 2,
+    sessions: 4,
+    counted: 2,
+    state,
+    usage: usageTotals([
+      session(usage()),
+      session(usage({ partial: true, unpriced: ["x"] })),
+      session(),
+    ]),
+  });
+
+  it("shows cost, tokens, and what they leave out", () => {
+    expect(folderTotalsLines(totals("done"))).toEqual([
+      "Estimated cost $3.00, leaving out 1 session",
+      "Tokens: 200 input, 400 output, 1.40K cache write, 2.00K cache read",
+      "1 session has no usage; 1 session partly counted.",
+    ]);
+  });
+
+  it("says how far it has got, or that it's incomplete", () => {
+    expect(folderTotalsLines(totals("counting")).at(-1)).toBe(
+      "Still counting: 2 of 4 sessions counted so far.",
+    );
+    expect(folderTotalsLines(totals("failed")).at(-1)).toBe(
+      "Incomplete: History couldn't be read. Trying again.",
+    );
+    expect(folderTotalsLines(totals("counting"), true).at(-1)).toMatch(
+      /^Incomplete/,
     );
   });
 });

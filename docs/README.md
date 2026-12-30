@@ -10,7 +10,7 @@ SDLC records for cc-session-manager, a tool for managing and monitoring Claude C
 
 **0.7.0, installable app ([0034](decisions/0034-installable-app.md)): Build.** The dashboard can be installed as a progressive web app, with a fixed port; the sign-in stays per run, after the security review (#119). It can also start at login ([0039](decisions/0039-start-at-login.md), #120).
 
-**0.8.0, browse History by folder ([0038](decisions/0038-history-by-folder.md)): Build.** History has a list of the folders sessions started in (#134). Totals for a folder ([0040](decisions/0040-folder-totals.md), #135) are next: Design.
+**0.8.0, browse History by folder ([0038](decisions/0038-history-by-folder.md)): Build.** History has a list of the folders sessions started in (#134). Totals for a folder ([0040](decisions/0040-folder-totals.md), #135) are next: Build.
 
 ## How these docs work
 

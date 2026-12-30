@@ -141,8 +141,10 @@ export function sessionUsageLines(usage: SessionUsage | undefined): string[] {
   return lines;
 }
 
-/** Totals for the sessions listed on the page (FR-25). */
-export function usageTotals(sessions: SessionView[]): UsageTotals {
+/** The totals of some sessions, such as those listed on the page (FR-25) or in a folder (FR-53). */
+export function usageTotals(
+  sessions: Pick<SessionView, "usage">[],
+): UsageTotals {
   const totals: UsageTotals = {
     input: 0,
     output: 0,
@@ -178,14 +180,16 @@ function plural(count: number, word: string): string {
   return `${String(count)} ${word}${count === 1 ? "" : "s"}`;
 }
 
-/** The summary bar's text: tokens, then cost, then what the totals leave out. */
-export function totalsLines(totals: UsageTotals): string[] {
-  const lines = [`Tokens for listed sessions: ${describeTokens(totals)}`];
-  let cost = `Estimated cost ${formatCost(totals.cost)}`;
-  if (totals.leftOutOfCost > 0) {
-    cost += `, leaving out ${plural(totals.leftOutOfCost, "session")}`;
-  }
-  lines.push(cost);
+/** "Estimated cost $1.20, leaving out 2 sessions". */
+export function totalCostLine(totals: UsageTotals): string {
+  const cost = `Estimated cost ${formatCost(totals.cost)}`;
+  return totals.leftOutOfCost > 0
+    ? `${cost}, leaving out ${plural(totals.leftOutOfCost, "session")}`
+    : cost;
+}
+
+/** What the totals couldn't count, or not in full. */
+function leftOutNotes(totals: UsageTotals): string[] {
   const notes: string[] = [];
   if (totals.noUsage > 0) {
     notes.push(
@@ -195,8 +199,52 @@ export function totalsLines(totals: UsageTotals): string[] {
   if (totals.partial > 0) {
     notes.push(`${plural(totals.partial, "session")} partly counted`);
   }
+  return notes;
+}
+
+/** The summary bar's text: tokens, then cost, then what the totals leave out. */
+export function totalsLines(totals: UsageTotals): string[] {
+  const lines = [
+    `Tokens for listed sessions: ${describeTokens(totals)}`,
+    totalCostLine(totals),
+  ];
+  const notes = leftOutNotes(totals);
   if (totals.counting) notes.push("still counting");
   if (notes.length > 0) lines.push(`${notes.join("; ")}.`);
+  return lines;
+}
+
+/** The totals of every session in one folder of History (FR-53). */
+export interface FolderTotals {
+  /** When the folder's first session started, and its last activity. */
+  firstStartedAt: number | null;
+  lastActivityAt: number;
+  sessions: number;
+  /** Sessions counted to the end. */
+  counted: number;
+  /** `failed` when usage couldn't be read this time, so the totals are the last ones known. */
+  state: "counting" | "done" | "failed";
+  /** Over the sessions read so far. */
+  usage: UsageTotals;
+}
+
+/** What a folder's totals say about its usage: cost, tokens, and what they leave out. */
+export function folderTotalsLines(
+  totals: FolderTotals,
+  failed: boolean = totals.state === "failed",
+): string[] {
+  const lines = [
+    totalCostLine(totals.usage),
+    `Tokens: ${describeTokens(totals.usage)}`,
+  ];
+  const notes = leftOutNotes(totals.usage);
+  if (notes.length > 0) lines.push(`${notes.join("; ")}.`);
+  if (totals.state === "done") return lines;
+  lines.push(
+    failed
+      ? "Incomplete: History couldn't be read. Trying again."
+      : `Still counting: ${String(totals.counted)} of ${plural(totals.sessions, "session")} counted so far.`,
+  );
   return lines;
 }
 

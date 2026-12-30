@@ -10,6 +10,7 @@ import type {
   UsageGroup,
 } from "../shared/protocol.js";
 import { cleanTitle } from "./text-checks.js";
+import type { Reading } from "./usage-counts.js";
 
 /** The most bytes read across all transcripts in one poll (NFR-11). */
 export const READ_BUDGET_BYTES = 8 * 1024 * 1024;
@@ -116,6 +117,19 @@ export interface TranscriptMetadata {
 export interface EnrichResult {
   sessions: SessionView[];
   warnings: string[];
+}
+
+/** The same, with how far each session was read, by session ID (FR-53). */
+export interface CountedResult extends EnrichResult {
+  readings: Map<string, Reading>;
+}
+
+/** What History asks of the reader beyond the sessions themselves (FR-53). */
+export interface EnrichExtras {
+  /** Where each session's transcript is, so it isn't looked for. */
+  files?: ReadonlyMap<string, string>;
+  /** Sessions to count with what's left of the budget, in this order, for their usage only. */
+  count?: string[];
 }
 
 type Source = UsageGroup["source"];
@@ -709,19 +723,27 @@ export function createTranscriptReader(
   const read = async (
     sessionId: string,
     budget: Budget,
+    where: { file?: string | undefined; usageOnly?: boolean } = {},
   ): Promise<{
     metadata: TranscriptMetadata;
     usage: SessionUsage;
     formatChanged: boolean;
+    reading: Reading;
   } | null> => {
+    let failed = false;
     try {
       let session = sessions.get(sessionId);
+      // The session's transcript is another file now, so what was read of the old one goes.
+      if (where.file !== undefined && session?.main.file !== where.file) {
+        sessions.delete(sessionId);
+        session = undefined;
+      }
       if (session && !(await statFile(session.main.file))) {
         sessions.delete(sessionId);
         session = undefined;
       }
       if (!session) {
-        const file = await locate(sessionId);
+        const file = where.file ?? (await locate(sessionId));
         if (!file) return null;
         session = {
           main: newFile(file, "main"),
@@ -744,13 +766,17 @@ export function createTranscriptReader(
         } catch {
           // A locked file is read again next poll; only a file that's gone is dropped.
           present = (await statFile(file)) !== null;
+          failed ||= present;
         }
         if (!present) session.subagents.delete(file);
       }
 
+      const hadRoom = budget.left > 0 && timeLeft(budget);
       const files = [session.main, ...session.subagents.values()];
       const groups = summarizeUsage(files.map((file) => file.text));
-      const metadata = await currentMetadata(session);
+      const counting = files.some((file) => file.offset < file.size);
+      const metadata =
+        where.usageOnly === true ? {} : await currentMetadata(session);
       // Without this, an idle session whose newest line can't be read would look newly
       // blocked, because Stale depends on knowing its last activity.
       metadata.lastActivityAt ??= Math.floor(session.main.mtimeMs);
@@ -758,10 +784,14 @@ export function createTranscriptReader(
         metadata,
         usage: {
           groups,
-          counting: files.some((file) => file.offset < file.size),
+          counting,
           ...estimateCost(groups),
         },
         formatChanged: session.main.text.formatChanged,
+        reading: {
+          bytes: files.reduce((sum, file) => sum + file.offset, 0),
+          stuck: failed || (counting && hadRoom),
+        },
       };
     } catch {
       return null;
@@ -854,13 +884,17 @@ export function createTranscriptReader(
     forget(sessionId: string): void {
       sessions.delete(sessionId);
     },
-    async enrich(current: SessionView[]): Promise<EnrichResult> {
+    async enrich(
+      current: SessionView[],
+      extras: EnrichExtras = {},
+    ): Promise<CountedResult> {
       const budget: Budget = {
         left: budgetBytes,
         deadline: clock() + budgetMs,
       };
       let formatChanged = false;
       const results = new Map<SessionView, SessionView>();
+      const readings = new Map<string, Reading>();
 
       // Newest sessions first, so they're counted first when the budget runs out.
       const order = [...current].sort(
@@ -869,14 +903,39 @@ export function createTranscriptReader(
       for (const session of order) {
         const { sessionId } = session;
         if (sessionId === undefined || !isValidSessionId(sessionId)) continue;
-        const found = await read(sessionId, budget);
-        if (!found) continue;
+        const found = await read(sessionId, budget, {
+          file: extras.files?.get(sessionId),
+        });
+        if (!found) {
+          readings.set(sessionId, { bytes: 0, stuck: true });
+          continue;
+        }
+        readings.set(sessionId, { ...found.reading, usage: found.usage });
         if (found.formatChanged) formatChanged = true;
         results.set(session, {
           ...session,
           ...found.metadata,
           usage: found.usage,
         });
+      }
+
+      let first = true;
+      for (const sessionId of extras.count ?? []) {
+        const spent = budget.left <= 0 || !timeLeft(budget);
+        if (spent && !first) break;
+        first = false;
+        // With nothing left for the first, it still gets one piece, so the count moves on.
+        const found = await read(
+          sessionId,
+          spent ? { left: READ_CHUNK_BYTES, deadline: Infinity } : budget,
+          { file: extras.files?.get(sessionId), usageOnly: true },
+        );
+        readings.set(
+          sessionId,
+          found
+            ? { ...found.reading, usage: found.usage }
+            : { bytes: 0, stuck: true },
+        );
       }
 
       const cutoff = now() - FORGET_AFTER_MS;
@@ -887,6 +946,7 @@ export function createTranscriptReader(
       return {
         sessions: current.map((session) => results.get(session) ?? session),
         warnings: formatChanged ? [FORMAT_CHANGED] : [],
+        readings,
       };
     },
   };
