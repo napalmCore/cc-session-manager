@@ -97,6 +97,9 @@ const row = (page: Page, name: string) =>
   page.getByRole("listitem").filter({ hasText: name }).first();
 const actionsFor = (page: Page, label: RegExp) =>
   page.getByRole("group", { name: label });
+/** A result on the page itself. The hidden announcer says the same a moment later. */
+const shownResult = (page: Page, text: RegExp) =>
+  page.locator("[data-outcome]").filter({ hasText: text });
 
 test.describe("row actions", () => {
   test("offers each session's actions, and a live session's process ID instead of Open", async ({
@@ -249,9 +252,11 @@ test.describe("row actions", () => {
         ),
       }),
     );
-    await expect(page.getByText("worker", { exact: false })).toHaveCount(1);
     await expect(
-      page.getByText(/Delete, "worker" in sample: Deleted\./),
+      page.getByRole("listitem").filter({ hasText: "worker" }),
+    ).toHaveCount(0);
+    await expect(
+      shownResult(page, /Delete, "worker" in sample: Deleted\./),
     ).toBeVisible();
     await expect(
       page.getByRole("heading", { level: 2, name: /Active/ }),
@@ -587,7 +592,7 @@ test.describe("leftover programs (FR-27)", () => {
     server.publish(snapshot({ leftovers: [] }));
     await expect(page.getByText("Deleted", { exact: true })).toHaveCount(0);
     await expect(
-      page.getByText(/End leftover programs, .*Ended 12 of 12/),
+      shownResult(page, /End leftover programs, .*Ended 12 of 12/),
     ).toBeVisible();
   });
 
