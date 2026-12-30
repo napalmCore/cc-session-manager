@@ -1068,3 +1068,50 @@ Each step is one pull request. Step 1 changes the page only where a folder could
 - **Unit tests:** grouping by each system's rules, and the spelling shown; a parent folder without its subfolders' sessions; order, counts, and pages for a folder; Folder unknown; a folder that isn't in the list, a network path, and an over-long one, with no file system call for them; the 3-second limit and the page's folders first; with two checks that never finish, a second request starts no more than those 2 and still answers; a check shared by two requests; a drive type or mount table that can't be read giving no result; the longest folder accepted by the route; no extra transcript reads.
 - **Browser tests:** choosing by mouse and keyboard; focus after choosing, closing, a failed request, and an automatic return to All folders, wide and narrow; paging and refreshing in a folder; the choice kept across views and cleared by a reload; nothing in the address; an answer that arrives late; a folder that can't be used, with Open still offered; and axe in both themes, wide and narrow.
 - **Live check (L44):** the list matches this computer's transcripts, and the first page with the list is timed against 5 seconds.
+
+## 0.8.0: folder totals in History
+
+Decision [0040](decisions/0040-folder-totals.md), issue #135: FR-53 and NFR-22.
+
+### Counting on the server
+
+- **One request, one budget:** the `history` request for a chosen folder also counts that folder. The page's sessions are read first, as today, and what's left of the same 8 MiB and 0.5 seconds goes to the folder's other sessions, newest first. There's no new request and no second budget, so History reads no more in one request than it does today (NFR-11, NFR-15). All folders counts nothing more than its page.
+- **Reader:** `enrich` takes a second, optional list of transcripts to count, each with the path the index already knows, so it doesn't search every project folder for them. For these it reads usage only, not the end of the transcript that a session's details come from. It starts no transcript once the bytes or the time run out, so a folder with thousands of sessions is counted over several requests instead of being checked whole in each.
+- **Kept results:** `history.ts` keeps the usage of each session counted to its end, with its transcript's size and time of change, next to what the index keeps. One that hasn't changed isn't opened or checked again. A changed one is counted again, from where the reader stopped if that was in the last 10 minutes. Results are dropped with their transcript, and nothing is stored (C-7).
+- **Subagents:** a counted session that isn't on the page is checked again only when its own transcript changes, which it does when a subagent reports back. Until then, a subagent still writing can be missing from the total. Sessions on the page are read on every request, and their latest usage is used.
+- **Transcripts that can't be read to their end:** History's reader gives up on a session after 3 requests in a row in which it had time and bytes left but couldn't reach the end. The session is then partly counted, on its row too, until one of its files changes. The reader for the session list keeps its current behaviour.
+- **Answer:** for a chosen folder, `totals`: `{ firstStartedAt, lastActivityAt, counted, counting, ...UsageTotals }`. `UsageTotals` is what the session list's summary uses (FR-25), so both add up the same way. Sessions not read yet are left out of the sums and of the "no usage" number, and `counting` is true while there are any. The dates come from the index, so they're right in the first answer.
+- **If reading usage fails,** the page still answers, with the totals kept so far and `counting` true.
+
+### Counting on the page
+
+- **Asking again:** the 5-second refresh History already has while usage is counted also runs while `totals.counting` is true. It asks for the page shown, so counting goes on across page turns. It stops when the folder is counted, another one is chosen, or History is left. Coming back asks for the folder again, which goes on from what the server kept.
+- **After a failed refresh:** the refresh tries again 5 seconds later, instead of stopping as it does today. This also fixes #145. The page keeps the last total and calls it incomplete, and the error goes once a refresh works.
+- **`FolderTotals.tsx`:** a section named "Folder totals" with its own `h3`, between the folder's path and its sessions. It shows the number of sessions, the first session's start, the last activity, the tokens of each type, and the estimated cost. Its lines come from the functions in `usage-summary.ts`, with these notes when they apply:
+  - "Still counting: 12 of 23 sessions counted so far."
+  - "Incomplete: History couldn't be read. Trying again."
+  - How many sessions have no usage, are partly counted, or are left out of the cost.
+- Below them, always: the price note from FR-24, and "A forked session's figures include the conversation it was forked from."
+- **Announcing:** when `counting` goes to false, the page announces "Folder totals counted" with the cost, once for each time the folder is chosen or History opens with it. If a running session grows later, the figures change without an announcement. The section isn't a live region and never takes focus.
+
+### Requirements coverage
+
+| Requirement | Design section                               |
+| ----------- | -------------------------------------------- |
+| FR-53       | Counting on the server, Counting on the page |
+| NFR-22      | Counting on the server, Counting on the page |
+
+### How long it takes
+
+- **The largest real folder:** 54 MB in 7 requests, about 30 seconds.
+- **A made-up folder of 4,000 sessions and 51 MB:** a test script that did the same file work, within the same limits, needed 7 requests, also about 30 seconds.
+
+### Build plan
+
+One pull request, server and page together, because the page only shows what the answer holds.
+
+### Testing approach
+
+- **Unit tests:** the page's sessions counted before the rest; the byte and time limits shared by both; no transcript started after they run out; a total equal to the sum of its sessions; an unchanged counted session not opened again; a changed one read from where it stopped; a session on another page growing; a removed session leaving the total; no usage, unpriced models, and Folder unknown; giving up after 3 requests, and trying again after a change; the first session's start for a fork; no totals for All folders; a folder of thousands of small sessions counted over several requests, with the clock and budget set by the test.
+- **Browser tests:** the total growing until it's counted; kept across page turns; stopped by choosing another folder and by leaving, and going on after coming back; a failed refresh that keeps the total and recovers; one announcement, and none for the steps before it; focus never moved; and axe in both themes, wide and narrow.
+- **Live check (L45):** the largest folder on this computer is counted within 60 seconds, and its total equals the sum of its sessions' own figures.
