@@ -24,8 +24,13 @@ export function useView(): View {
       if (next === shown.current) return;
       shown.current = next;
       setView(next);
-      // The new view's heading takes focus, so it's announced and Tab starts there.
+      // The new view's heading takes focus, so it's announced and Tab starts there. If the user
+      // has moved focus by then, such as into the search box, it stays with them.
+      const before = document.activeElement;
       window.setTimeout(() => {
+        const active = document.activeElement;
+        if (active !== before && active !== null && active !== document.body)
+          return;
         const heading =
           document.getElementById(`${next}-title`) ??
           document.querySelector<HTMLElement>("h1");
