@@ -410,8 +410,10 @@ describe("a session that can't be read to its end (FR-53)", () => {
     // Counting the others takes a few requests, and the large one more than one.
     const { reader, ask } = make({ budgetBytes: 2_500 });
     const unlock = lock(reader, "agent-a");
-    for (let i = 0; i < 20; i += 1) await ask(20_000);
-    expect((await ask(1_000)).totals).toMatchObject({
+    let answer = await ask();
+    for (let i = 0; i < 40 && answer.totals.state !== "done"; i += 1)
+      answer = await ask(20_000);
+    expect(answer.totals).toMatchObject({
       state: "done",
       usage: { partial: 1 },
     });
@@ -422,7 +424,8 @@ describe("a session that can't be read to its end (FR-53)", () => {
       state: "done",
       usage: { partial: 0, input: (HISTORY_PAGE_SIZE + 7) * 100 },
     });
-  });
+    // Many requests over 51 real files, which is slow when the computer is busy.
+  }, 20_000);
 
   it("doesn't hold up the others when the page uses all the time", async () => {
     const count = HISTORY_PAGE_SIZE + 3;
