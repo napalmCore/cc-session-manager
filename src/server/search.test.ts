@@ -13,6 +13,7 @@ import {
   type SearchStatus,
   snippetAround,
   visibleText,
+  PLACES_MS,
   SESSIONS_WITH_SNIPPETS,
 } from "./search.js";
 
@@ -441,7 +442,53 @@ describe("what each result's session is (0037)", () => {
     expect(hit).not.toHaveProperty("inList");
   });
 
-  it("still says so when the details take too long, and when the search used all its time", async () => {
+  it("gives up on a check that never answers, or that throws at once", async () => {
+    for (const places of [
+      () => new Promise<never>(() => undefined),
+      () => {
+        throw new Error("no");
+      },
+    ]) {
+      const search = createSearch({
+        files: () => Promise.resolve([transcript(10, [typed("needle")])]),
+        timeMs: 100,
+        places,
+      });
+      const id = search.start("needle") ?? "";
+      const result = await vi.waitFor(
+        () => {
+          const poll = search.poll(id);
+          if (poll.status !== "done") throw new Error("still running");
+          return poll;
+        },
+        { timeout: PLACES_MS + 2_000, interval: 50 },
+      );
+      expect(result.sessions).toHaveLength(1);
+      expect(result.sessions[0]).not.toHaveProperty("inList");
+    }
+  });
+
+  it("says so for a search stopped by its time limit", async () => {
+    let clock = 0;
+    const files = [11, 12].map((n) => transcript(n, [typed("needle")]));
+    const search = createSearch({
+      files: () => Promise.resolve(files),
+      timeMs: 1000,
+      // Time passes once the first file is being read.
+      now: () => (clock += 400),
+      places: listedAsBackground(),
+      describe: () => new Promise(() => undefined),
+    });
+    const result = await finish(search, search.start("needle") ?? "");
+    if (result.status !== "done") throw new Error("not done");
+    expect(result.stopped).toBe(true);
+    expect(result.sessions.length).toBeGreaterThan(0);
+    expect(result.sessions.every((hit) => hit.listedAs === "background")).toBe(
+      true,
+    );
+  });
+
+  it("still says so when it takes longer than the search's whole limit", async () => {
     const slow = () =>
       new Promise<Map<string, { inList: boolean }>>((resolve) =>
         setTimeout(() => {

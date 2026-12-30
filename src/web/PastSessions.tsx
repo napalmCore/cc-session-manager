@@ -84,24 +84,27 @@ interface PastActionProps {
 }
 
 /**
- * When a refresh takes away the button that has focus, its row gets it, so the place in the list
- * isn't lost (NFR-8, 0037). It never takes focus from somewhere the user has moved to.
+ * When a refresh takes away the element that has focus, `next` gets it, so the place on the page
+ * isn't lost (NFR-8, 0037). It never takes focus from somewhere the user has moved to, and never
+ * scrolls, since the user may have.
  */
-function useKeepFocusInRow() {
-  const last = useRef<{ button: Element; row: HTMLElement | null } | null>(
+function useKeepFocus(next: (row: HTMLElement | null) => HTMLElement | null) {
+  const last = useRef<{ element: Element; row: HTMLElement | null } | null>(
     null,
   );
   useLayoutEffect(() => {
     const was = last.current;
-    if (was === null || was.button.isConnected) return;
+    if (was === null || was.element.isConnected) return;
     last.current = null;
     const active = document.activeElement;
-    if (active === null || active === document.body) was.row?.focus();
+    if (active === null || active === document.body) {
+      next(was.row)?.focus({ preventScroll: true });
+    }
   });
   return {
     onFocus: (event: FocusEvent) => {
       last.current = {
-        button: event.target,
+        element: event.target,
         row: event.target.closest<HTMLElement>("[data-session-key]"),
       };
     },
@@ -144,7 +147,7 @@ function PastActions({
     reply: ActionReply;
   } | null>(null);
   const forkButton = useRef<HTMLButtonElement>(null);
-  const keepFocus = useKeepFocusInRow();
+  const keepFocus = useKeepFocus((row) => row);
   const offered = pastAction({
     inList,
     folderUsable,
@@ -242,6 +245,8 @@ export function HistoryView(props: PastActionProps & { now: number }) {
   const [loading, setLoading] = useState(true);
   const heading = useRef<HTMLHeadingElement>(null);
   const turned = useRef(false);
+  // When the whole row goes, such as to another page, the heading gets the focus instead.
+  const keepFocus = useKeepFocus(() => heading.current);
   // Only the latest request's reply is shown, so a late refresh can't replace a newer page.
   const latest = useRef(0);
   const shown = useRef<number | null>(null);
@@ -325,7 +330,7 @@ export function HistoryView(props: PastActionProps & { now: number }) {
       )}
       {data !== null && data.total === 0 && <p>No past sessions.</p>}
       {data !== null && data.sessions.length > 0 && (
-        <ul className={styles.list}>
+        <ul className={styles.list} {...keepFocus}>
           {data.sessions.map((entry) => {
             const label = pastLabel(
               entry.folder,

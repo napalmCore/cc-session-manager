@@ -22,7 +22,7 @@ The owner chose the first option each time.
 ## Consequences
 
 - Search looks up every result's status once it's done, separately from the folder and title details. That lookup gets at least 2 seconds, even when the search used all of its 30, because otherwise every search that ran out of time would offer only Fork. So results can come up to 2 seconds after the limit.
-- If the lookup fails or takes longer, each result offers only Fork, and says its status couldn't be checked. Searching again checks again.
+- If the lookup fails or takes longer, or the session list is out of date or never loaded, each result offers only Fork, and says its status couldn't be checked. Searching again checks again.
 - A listed session that's none of running, background, or finished offers only Fork. So does a finished interactive one the main list hides but Claude Code still lists. Neither has been seen.
-- A History row can take focus from the page's own code, but isn't a Tab stop. Focus moves only if it was on the button that went.
+- A History row can take focus from the page's own code, but isn't a Tab stop. Focus moves only if it was on the button that went, and without scrolling. If the whole row has gone, such as to another page, the History heading gets it.
 - While Open or Resume runs, its button stays, with its own label, even if a refresh changes what the row offers.

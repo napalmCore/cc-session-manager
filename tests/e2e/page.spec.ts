@@ -487,10 +487,33 @@ test.describe("what a listed session offers in History (0035)", () => {
     await expect(buttons.first()).toHaveText(/Resuming…/);
     await expect(buttons.first()).toBeFocused();
 
+    // The user has scrolled away meanwhile, and the page doesn't jump back.
+    await page.evaluate(() => {
+      document.body.style.paddingBottom = "3000px";
+      window.scrollTo(0, 2000);
+    });
     release();
     await expect(buttons).toHaveText(["Fork…"]);
     await expect(
       page.locator(`[data-session-key="${LISTED_PAST_ID}"]`),
+    ).toBeFocused();
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(1500);
+  });
+
+  test("focus moves to the heading when a refresh takes away the whole row (0037)", async ({
+    page,
+  }) => {
+    const usage = { groups: [], counting: true, cost: 0, unpriced: [] };
+    show({ inList: false, usage });
+    await open(page);
+    await views(page).getByRole("link", { name: "History" }).click();
+    const row = page.getByRole("group", { name: /"Tidy the sample"/ });
+    await row.getByRole("button", { name: "Resume" }).focus();
+
+    show({ sessionId: "99999999-9999-4999-8999-999999999999", title: "Other" });
+    await expect(row).toHaveCount(0, { timeout: 10_000 });
+    await expect(
+      page.getByRole("heading", { name: "History (52)" }),
     ).toBeFocused();
   });
 

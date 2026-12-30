@@ -240,11 +240,14 @@ export interface SearchOptions {
 }
 
 /** What the work gives, or null if it fails or takes longer than this. */
-async function within<T>(work: Promise<T>, ms: number): Promise<T | null> {
+async function within<T>(
+  work: () => Promise<T>,
+  ms: number,
+): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
-      work,
+      work(),
       new Promise<null>((resolve) => {
         timer = setTimeout(() => {
           resolve(null);
@@ -399,16 +402,17 @@ export function createSearch(options: SearchOptions) {
       // Every result says whether its session is listed, which decides its actions (0037). The
       // ones with snippets also get History's details (FR-36). Each is held to its own limit, so
       // a busy History can't hold up the results, which still show without what's missing.
+      const { places: placesOf, describe } = options;
       const [places, details] = await Promise.all([
-        options.places === undefined
+        placesOf === undefined
           ? null
           : within(
-              options.places(hits.map((hit) => hit.sessionId)),
+              () => placesOf(hits.map((hit) => hit.sessionId)),
               Math.max(left, PLACES_MS),
             ),
-        options.describe === undefined || shown.length === 0
+        describe === undefined || shown.length === 0
           ? null
-          : within(options.describe(shown.map((hit) => hit.sessionId)), left),
+          : within(() => describe(shown.map((hit) => hit.sessionId)), left),
       ]);
       if (run.cancelled) return;
       for (const hit of hits) {
