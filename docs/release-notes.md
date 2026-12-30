@@ -1,5 +1,57 @@
 # Release notes
 
+## 0.7.0
+
+The seventh release. The dashboard can be installed as an app and can start when you sign in to your computer, and History and Search offer only actions that can work. Get it from the GitHub release: clone the repository at the `v0.7.0` tag, then follow the README. It isn't published to npm.
+
+cc-session-manager is an independent tool. It isn't made, endorsed, or supported by Anthropic.
+
+**Upgrading from 0.6.0:** stop the old dashboard, with Ctrl+C in its terminal, then run `git fetch --tags`, check out `v0.7.0`, and run `pnpm install` and `pnpm build` again. The saved list of finished sessions carries over. The dashboard now always uses port 4780, or the one you give with `--port`: if another program has it, the tool says so and stops, instead of moving to the next port.
+
+### What's new
+
+- **Install it as an app:** Chrome, Edge, and Safari on macOS can install the dashboard, which then opens in its own window. While the tool isn't running, the app shows how to start it (FR-49, #119).
+- **Start it at login:** `pnpm start --install-autostart` makes the dashboard start quietly when you sign in to your computer, with no window or browser tab. `--remove-autostart` undoes it. It needs no administrator rights (FR-52, #120).
+- **Stop it from any terminal:** `pnpm start --stop`.
+- **Sign out everywhere:** a button on the page signs out every tab and installed app at once (FR-48).
+- **Options:** `--port <number>` picks the port, and `--help` lists the options. An option the tool doesn't know is refused (FR-50).
+
+### What's changed
+
+- **History and Search offer only actions that can work:** Open for a background session that Claude Code still lists, Resume for a finished interactive one, and only Fork for one that's running or can't be checked (#123, #124, #126).
+- **After `/clear` in a background session:** History and Search now offer Open on the newest conversation, and Resume on the ones you left (#127).
+- **Notifications:** one could be lost when you closed the tab that shows them while another was open. That's fixed for the case we could reproduce (#138).
+- **Keyboard focus:** changing view no longer takes focus from something you've already moved to, such as the search box (#150). When History refreshes and the button you're on goes away, focus moves to its row (#126).
+
+### Privacy and security
+
+0.6.0's privacy and security notes still apply, with these changes:
+
+- The installed app keeps only its offline page, that page's stylesheet, and an icon. It never stores session data (C-26).
+- The sign-in still lasts for one run of the tool and is never saved.
+- Starting at login adds one file, for your user only. On macOS and Linux it also holds your `PATH`, `CLAUDE_CONFIG_DIR`, and `XDG_STATE_HOME`, because a login item doesn't get your terminal's variables (C-28).
+- **On a computer shared with other users,** one of them can listen on the dashboard's port while the tool is stopped. A page they serve there could stay in your browser and catch your next sign-in link, which would let them act as you in the dashboard. Start the tool with an unusual `--port` on such a computer; the README says what else to do. This risk is known and accepted (0034).
+
+### Known limits
+
+The known limits of 0.6.0 still apply. Also:
+
+- The app can't start the tool. Start at login helps.
+- If the app is showing the offline page or "Not signed in" when the tool starts again, click **Try again** or reload it (#151).
+- An installed app works only on the port it was installed from.
+- A Safari app keeps its own sign-in, so open the sign-in link in it. Firefox on the desktop can't install web apps.
+- If you move the project folder, Node.js, or `claude`, run `--install-autostart` again.
+- On Windows, starting quietly relies on a Windows console option that Microsoft doesn't document.
+- In the main list, Fork on a background session that has stopped after `/clear` copies the first conversation, not the newest. Fork in History copies the one you choose.
+
+### Open bugs
+
+The same as 0.6.0: BUG-30 is Medium, and BUG-7, BUG-22, BUG-23's `claude -p` half, and BUG-39 are Low. Also, a notification may still be lost in rare cases when the tab that shows them closes (#141, Low).
+
+### Checked live
+
+On Windows, in Chrome and Edge, the app was installed, opened in its own window, and listed real sessions. It showed the offline page with the tool stopped, signed in again after a restart, and signed out together with a browser tab (L42). Starting at a real login hasn't been checked yet (L43). macOS and Linux were tested on CI only, and Safari wasn't tested.
+
 ## 0.6.0
 
 The sixth release. Sessions are now named by their real titles, everywhere (issue #95, decision 0033). Get it from the GitHub release: clone the repository at the `v0.6.0` tag, then follow the README. It isn't published to npm.
