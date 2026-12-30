@@ -1014,3 +1014,56 @@ Requirements: FR-48, FR-49, FR-50, and C-26, in the 0.7.0 section of [requiremen
 - Unit tests: Sign out everywhere, its guards, and closing open pages; `Clear-Site-Data` on sign-in and a session cookie; the public files with and without a sign-in, and the `Host` check on them; a busy port refused.
 - Browser tests: the manifest and service worker registered, the offline page when the server stops with an axe scan, Sign out everywhere's dialog, its Cancel, and signing out two tabs, and a worker planted by another program on the port cleared by the next sign-in.
 - A live check (L42) of installing the app in Chrome or Edge on Windows, the app signed in by the link the next start opens in the browser, the offline page, and signing out.
+
+## 0.8.0: browse History by folder
+
+Decision [0038](decisions/0038-history-by-folder.md), issue #134: FR-51, C-27, and NFR-21.
+
+### Folder list on the server
+
+- **Source:** `history.ts`'s `index()` already knows every transcript's folder and last activity before it pages, so the list is built from that on each request. No more of a transcript is read, and nothing new is cached or stored.
+- **Grouping:** a new `folderKey(path, platform)` gives the text folders are compared by: lower case on Windows, exact on Linux, and `posix-folders.ts`'s `comparable` on macOS, which it shares (C-24). `index()` is sorted by last activity, so the first session seen for a key gives the folder's spelling, last activity, and place in the list. Sessions with no folder are counted apart and listed last.
+- **Request:** `{ action: "history", page?, folder? }`. No `folder` means All folders, `null` means Folder unknown, and a string of at most 4,096 characters means that folder. The schema stays strict.
+- **Choosing:** the string is only turned into a key and compared with the keys from transcripts (C-27). It's never passed to the file system or logged. With no match, the answer has no sessions and a total of 0.
+- **Answer:** the page as today, with `total` and `pages` counting the chosen folder, plus `allTotal`, the count for All folders, and `folders`: `{ path, count, lastActivityAt, usable? }`, where `path` is `null` for Folder unknown.
+
+### Folder checks
+
+- Every listed folder is checked with the existing check, which looks at the drive or mount before touching the folder, so network folders still aren't touched (0026, FR-44). Each folder is checked once a request, by its key.
+- The folders of the sessions on the page go first. At most 2 checks run at once, so a slow disk can't take the threads the poller needs (NFR-15).
+- A request waits at most 3 seconds for them, inside FR-35's 5. After that no more are started, and folders without a result have no `usable`.
+- A folder without a result shows no note, and its sessions offer Resume and Fork, as for an unknown result today. The server checks the folder again before it starts anything, and refuses if it can't be used.
+
+### Page
+
+- **State:** the chosen folder is kept by `App`, in memory, so it's the same after going to Sessions or Search and back. A reload or signing out clears it. It isn't in the address or in browser storage. History opens on the chosen folder's first page.
+- **`HistoryFolders.tsx`:** a `nav` named Folders, holding a list of plain buttons, All folders first. The chosen one has `aria-current="true"`, a bar, and bold text, so color isn't the only sign. Only a press, Enter, or Space chooses, never moving with the keyboard.
+- **Names:** a folder's own name, with its path below. A drive root or `/` shows its path as its name.
+- **Wide and narrow:** a side panel beside the sessions. Below 48rem, a button with `aria-expanded` names the chosen folder and its count, and opens the list. Choosing closes it. Escape, or the button, closes it and focus is on the button.
+- **Choosing a folder:** asks for its first page. The sessions shown stay until the answer comes, then focus goes to the sessions' heading, which names the folder and its count. Only the latest request's answer is used, as for paging today. If the request fails, the folder and page shown stay, with the error.
+- **When the chosen folder has no sessions left:** the page asks for All folders, says "No sessions are left in that folder. Showing all folders.", and announces it. Focus moves only if the focused element has gone (0037).
+- **Refreshing:** the 5-second read while usage is counting, and Newer and Older, send the chosen folder too.
+- **Sessions:** under one folder, the path is above the list and not on each row. Under Folder unknown, the note says "Its folder isn't known, so it can't be resumed or forked from here." The note for other folders is unchanged.
+
+### Requirements coverage
+
+| Requirement | Design section                                 |
+| ----------- | ---------------------------------------------- |
+| FR-51       | Folder list on the server, Page                |
+| C-27        | Folder list on the server, Page                |
+| NFR-21      | Folder list on the server, Folder checks, Page |
+
+### Build plan
+
+| Step | What                                                                      | Covers        |
+| ---- | ------------------------------------------------------------------------- | ------------- |
+| 1    | Server: `folderKey`, the folder list, the `folder` request, folder checks | FR-51, C-27   |
+| 2    | Page: the folder list, the narrow layout, and focus                       | FR-51, NFR-21 |
+
+Each step is one pull request. Step 1 changes nothing on the page.
+
+### Testing approach
+
+- **Unit tests:** grouping by each system's rules, and the spelling shown; a parent folder without its subfolders' sessions; order, counts, and pages for a folder; Folder unknown; a folder that isn't in the list, a network path, and an over-long one, with no file system call for them; the 3-second limit, 2 checks at once, and the page's folders first; no extra transcript reads.
+- **Browser tests:** choosing by mouse and keyboard; focus after choosing, closing, and an automatic return to All folders; paging and refreshing in a folder; the choice kept across views and cleared by a reload; nothing in the address; an answer that arrives late; a folder that can't be used, with Open still offered; and axe in both themes, wide and narrow.
+- **Live check (L44):** the list matches this computer's transcripts, and the first page with the list is timed against 5 seconds.
