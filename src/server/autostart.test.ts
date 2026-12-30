@@ -271,6 +271,17 @@ describe.runIf(process.platform === "win32")(
       expect(failed.message).toContain("The earlier setup is unchanged");
       expect(readBack(file)[1]).toBe(args);
       chmodSync(file, 0o666);
+      // Nor does a clean-up that fails, here with no usable temporary folder, hide the result.
+      const notFolder = join(home, "file");
+      writeFileSync(notFolder, "");
+      const temp = join(notFolder, "temp");
+      const noTemp = await installAutostart({
+        ...options(cli, 6000),
+        env: { ...process.env, TEMP: temp, TMP: temp },
+      });
+      expect(noTemp.ok).toBe(false);
+      expect(noTemp.message).toContain("The earlier setup is unchanged");
+      expect(readBack(file)[1]).toBe(args);
       expect((await removeAutostart(options(cli))).message).toContain(
         "no longer starts at login",
       );
@@ -279,6 +290,17 @@ describe.runIf(process.platform === "win32")(
         "wasn't set",
       );
     }, 60_000);
+
+    it("says where to look when the script gives no answer", async () => {
+      const result = await installAutostart({
+        command: { node: "C:\\node.exe", cli: "C:\\x\\cli.js" },
+        powershell,
+        startupFolder: home,
+        run: () => Promise.resolve(null),
+      });
+      expect(result.ok).toBe(false);
+      expect(result.message).toContain("shell:startup");
+    });
 
     it("refuses a path a shortcut can't hold safely", async () => {
       const run = vi.fn<RunProgram>();

@@ -215,6 +215,8 @@ if ($saved.TargetPath -ne $env:CCSM_TARGET -or $saved.Arguments -cne $env:CCSM_A
 } finally {
   Remove-Item -LiteralPath $new -Force -ErrorAction SilentlyContinue
 }
+# Otherwise a failed clean-up would set the exit code, and the result above would be lost.
+exit 0
 `;
 
 function windowsShortcut(options: AutostartOptions, mode: "create" | "remove") {
@@ -295,16 +297,19 @@ export async function installAutostart(
       return {
         ok: false,
         message:
-          "The path to Node.js or to this folder has a character a shortcut can't hold safely (;, %, or \"), so nothing was set up.",
+          "The path to Node.js or to this folder has a character a shortcut can't hold safely (;, %, or \"), so nothing was changed.",
       };
     }
     const result = await windowsShortcut(options, "create");
-    return result === "created"
-      ? { ok: true, message: INSTALLED }
-      : {
-          ok: false,
-          message: `Couldn't create the shortcut in the Startup folder. ${left(result === "kept")}`,
-        };
+    if (result === "created") return { ok: true, message: INSTALLED };
+    const state =
+      result === "kept" || result === "failed"
+        ? left(result === "kept")
+        : "To see whether an earlier one is there, press Windows+R and enter shell:startup.";
+    return {
+      ok: false,
+      message: `Couldn't create the shortcut in the Startup folder. ${state}`,
+    };
   }
   if (platform !== "darwin" && platform !== "linux") {
     return {
@@ -322,7 +327,7 @@ export async function installAutostart(
     return {
       ok: false,
       message:
-        "A path to Node.js, this folder, or your settings has a character that can't be saved safely, so nothing was set up.",
+        "A path to Node.js, this folder, or your settings has a character that can't be saved safely, so nothing was changed.",
     };
   }
   const path = entryPath(options);
