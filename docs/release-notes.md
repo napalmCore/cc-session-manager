@@ -10,15 +10,15 @@ cc-session-manager is an independent tool. It isn't made, endorsed, or supported
 
 ### What's new
 
-- **Install it as an app:** Chrome, Edge, and Safari on macOS can install the dashboard, which then opens in its own window. While the tool isn't running, the app shows how to start it (FR-49, #119).
+- **Install it as an app:** Chrome, Edge, and Safari on macOS (not tested) can install the dashboard, which then opens in its own window. While the tool isn't running, the app shows how to start it (FR-49, #119).
 - **Start it at login:** `pnpm start --install-autostart` makes the dashboard start quietly when you sign in to your computer, with no window or browser tab. `--remove-autostart` undoes it. It needs no administrator rights (FR-52, #120).
 - **Stop it from any terminal:** `pnpm start --stop`.
 - **Sign out everywhere:** a button on the page signs out every tab and installed app at once (FR-48).
-- **Options:** `--port <number>` picks the port, and `--help` lists the options. An option the tool doesn't know is refused (FR-50).
+- **Options:** `--port <number>` picks the port, and `pnpm run start --help` lists the options. An option the tool doesn't know is refused (FR-50).
 
 ### What's changed
 
-- **History and Search offer only actions that can work:** Open for a background session that Claude Code still lists, Resume for a finished interactive one, and only Fork for one that's running or can't be checked (#123, #124, #126).
+- **History and Search offer only actions that can work:** Open for a background session that Claude Code still lists, Resume for a finished interactive one, and only Fork for an interactive one that's still running, or one that can't be checked (#123, #124, #126).
 - **After `/clear` in a background session:** History and Search now offer Open on the newest conversation, and Resume on the ones you left (#127).
 - **Notifications:** one could be lost when you closed the tab that shows them while another was open. That's fixed for the case we could reproduce (#138).
 - **Keyboard focus:** changing view no longer takes focus from something you've already moved to, such as the search box (#150). When History refreshes and the button you're on goes away, focus moves to its row (#126).
@@ -30,6 +30,8 @@ cc-session-manager is an independent tool. It isn't made, endorsed, or supported
 - The installed app keeps only its offline page, that page's stylesheet, and an icon. It never stores session data (C-26).
 - The sign-in still lasts for one run of the tool and is never saved.
 - Starting at login adds one file, for your user only. On macOS and Linux it also holds your `PATH`, `CLAUDE_CONFIG_DIR`, and `XDG_STATE_HOME`, because a login item doesn't get your terminal's variables (C-28).
+- History and Search also read the ID of the conversation a background session left with `/clear`. It's kept in memory only.
+- The server's WebSocket library, `ws`, is updated from 8.22.1 to 8.23.4, which fixes three High advisories that could crash the dashboard or use up its memory (GHSA-37g9-w4hg-h9qr, GHSA-w7p6-25gg-jppr, GHSA-rx28-c24h-x234). Hono is updated from 4.13.18 to 4.13.28.
 - **On a computer shared with other users,** one of them can listen on the dashboard's port while the tool is stopped. A page they serve there could stay in your browser and catch your next sign-in link, which would let them act as you in the dashboard. Start the tool with an unusual `--port` on such a computer; the README says what else to do. This risk is known and accepted (0034).
 
 ### Known limits
@@ -37,16 +39,20 @@ cc-session-manager is an independent tool. It isn't made, endorsed, or supported
 The known limits of 0.6.0 still apply. Also:
 
 - The app can't start the tool. Start at login helps.
-- If the app is showing the offline page or "Not signed in" when the tool starts again, click **Try again** or reload it (#151).
+- If the app is showing the offline page or "Not signed in" when the tool starts again, click **Try again** on the offline page, or reload the "Not signed in" page (#151).
 - An installed app works only on the port it was installed from.
 - A Safari app keeps its own sign-in, so open the sign-in link in it. Firefox on the desktop can't install web apps.
 - If you move the project folder, Node.js, or `claude`, run `--install-autostart` again.
-- On Windows, starting quietly relies on a Windows console option that Microsoft doesn't document.
+- If a start at login fails, such as because the port is taken, nothing on screen says so. Run `pnpm start` to see why.
+- On Linux, starting at login needs systemd and a desktop that starts `graphical-session.target`.
+- On Windows, starting quietly relies on a console option that Microsoft doesn't document, and some security software may flag it. A `CLAUDE_CONFIG_DIR` set only in a PowerShell profile isn't used at login.
+- If Claude Code's transcripts don't record a `/clear`, History and Search can still offer Open and Resume on the wrong conversations.
+- With thousands of sessions, History can take over 5 seconds to open the first time (#148).
 - In the main list, Fork on a background session that has stopped after `/clear` copies the first conversation, not the newest. Fork in History copies the one you choose.
 
 ### Open bugs
 
-The same as 0.6.0: BUG-30 is Medium, and BUG-7, BUG-22, BUG-23's `claude -p` half, and BUG-39 are Low. Also, a notification may still be lost in rare cases when the tab that shows them closes (#141, Low).
+The same as 0.6.0: BUG-30 is Medium, and BUG-7, BUG-22, BUG-23's `claude -p` half, and BUG-39 are Low. Also, a notification may still be lost in rare cases when the tab that shows them closes (#141, Low). While History is still counting token use, one failed read stops it refreshing until you change page or reopen History (#145, Low).
 
 ### Checked live
 
