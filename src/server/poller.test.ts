@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPoller } from "./poller.js";
 import type { SessionView, Snapshot } from "../shared/protocol.js";
+import { createSessionTracker, RETENTION_MS } from "./tracker.js";
 
 describe("createPoller", () => {
   beforeEach(() => {
@@ -489,6 +490,41 @@ describe("createPoller", () => {
     expect(state.sessions.map((session) => session.id)).toEqual(["abcd1234"]);
     expect(state.hidden?.map((session) => session.id)).toEqual(["abcd5678"]);
     expect(JSON.stringify(onSnapshot.mock.calls)).not.toContain("abcd5678");
+  });
+
+  it("hides a finished background session after 24 hours, by the tracker's own rule (0035)", async () => {
+    const tracker = createSessionTracker({
+      store: {
+        load: () => ({ records: [], notice: null, needsRewrite: false }),
+        save: () => null,
+      },
+    });
+    const listed = JSON.stringify([
+      {
+        cwd: "C:/a",
+        kind: "background",
+        startedAt: 1,
+        state: "done",
+        id: "abcd1234",
+        sessionId: "11111111-1111-4111-8111-111111111111",
+      },
+    ]);
+    const poller = createPoller({
+      run: () => Promise.resolve(listed),
+      intervalMs: RETENTION_MS / 2,
+      onSnapshot: vi.fn(),
+      track: (current) => tracker.update(current),
+    });
+    const ids = () => {
+      const { sessions, hidden = [] } = poller.state();
+      return [sessions, hidden].map((list) => list.map(({ id }) => id));
+    };
+    poller.start();
+    await vi.advanceTimersByTimeAsync(RETENTION_MS / 2);
+    expect(ids()).toEqual([["abcd1234"], []]);
+    await vi.advanceTimersByTimeAsync(RETENTION_MS / 2);
+    expect(ids()).toEqual([[], ["abcd1234"]]);
+    poller.stop();
   });
 
   it("only reports a snapshot when something changed", async () => {

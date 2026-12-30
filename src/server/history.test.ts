@@ -169,10 +169,43 @@ describe("History pages (FR-35)", () => {
     expect(
       new Map(sessions.map((e) => [e.sessionId, [e.inList, e.listedAs]])),
     ).toEqual(expected);
-    const found = await history.describe([...expected.keys()], listing, hidden);
+    const found = await history.places([...expected.keys()], listing, hidden);
     expect(
       new Map([...found].map(([key, e]) => [key, [e.inList, e.listedAs]])),
     ).toEqual(expected);
+  });
+
+  it("tells a listed session of another kind apart from one that isn't listed (0037)", async () => {
+    const view = (n: number, fields: Partial<SessionView>): SessionView => ({
+      sessionId: id(n),
+      needsAttention: false,
+      attentionReason: null,
+      finished: true,
+      statusLabel: "",
+      ...fields,
+    });
+    const hidden = [
+      view(1, { kind: "something-new" }),
+      // No short ID, so it can't be opened.
+      view(2, { kind: "background" }),
+      // Claude Code still lists it, so Resume would be refused.
+      view(3, { kind: "interactive", state: "done" }),
+    ];
+    const history = createHistory({ root, read: noUsage });
+    const found = await history.places([1, 2, 3, 4].map(id), [], hidden);
+    for (const n of [1, 2, 3]) {
+      expect(found.get(id(n))).toEqual({ inList: false, listedAs: "other" });
+    }
+    expect(found.get(id(4))).toEqual({ inList: false });
+    // Whichever comes first, Resume isn't offered if either rules it out.
+    const twice = [
+      view(5, { kind: "interactive" }),
+      view(5, { kind: "something-new" }),
+    ];
+    for (const listing of [twice, [...twice].reverse()]) {
+      const places = await history.places([id(5)], listing);
+      expect(places.get(id(5))?.listedAs).toBe("other");
+    }
   });
 
   describe("after /clear in a background session (0036)", () => {
@@ -208,7 +241,7 @@ describe("History pages (FR-35)", () => {
       const history = createHistory({ root, read: noUsage });
       const page = await history.page(0, listing, hidden);
       const ids = page.sessions.map((entry) => entry.sessionId);
-      const found = await history.describe(ids, listing, hidden);
+      const found = await history.places(ids, listing, hidden);
       const pick = (e: {
         inList: boolean;
         listedAs?: string;
@@ -554,17 +587,18 @@ describe("details for search results (FR-36)", () => {
       finished: false,
       statusLabel: "idle",
     } satisfies SessionView;
-    const found = await history.describe([id(1), id(2), "not-an-id"], [listed]);
+    const places = await history.places([id(1), id(2)], [listed]);
+    expect(places.get(id(1))?.inList).toBe(false);
+    expect(places.get(id(2))?.inList).toBe(true);
+    const found = await history.describe([id(1), id(2), "not-an-id"]);
     expect([...found.keys()].sort()).toEqual([id(1), id(2)]);
     expect(found.get(id(1))).toEqual({
       folder: "C:\\work\\alpha",
       lastActivityAt: T0,
-      inList: false,
     });
     expect(found.get(id(2))).toMatchObject({
       folder: "C:\\work\\beta",
       lastActivityAt: T0 + 5000,
-      inList: true,
     });
   });
 });
@@ -584,7 +618,7 @@ describe("whether a past session's folder can be used (FR-33)", () => {
       [id(2), false],
       [id(1), true],
     ]);
-    const found = await history.describe([id(2)], []);
+    const found = await history.describe([id(2)]);
     expect(found.get(id(2))?.folderUsable).toBe(false);
 
     const broken = createHistory({
@@ -629,7 +663,7 @@ describe("session titles in History and search (0033)", () => {
   it("gives search results their title", async () => {
     transcript("a", id(1), [header, user(T0), aiTitle("Generated")]);
     const history = createHistory({ root, read: noUsage });
-    const found = await history.describe([id(1)], []);
+    const found = await history.describe([id(1)]);
     expect(found.get(id(1))?.title).toBe("Generated");
   });
 });

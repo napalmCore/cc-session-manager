@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+} from "react";
 import { Button, Input, Label, SearchField } from "react-aria-components";
 import { formatDuration } from "../shared/format.js";
 import {
@@ -7,6 +14,7 @@ import {
   PENDING_LABELS,
   type ActionReply,
   type ListedAs,
+  type SessionAction,
 } from "../shared/session-actions.js";
 import { folderName } from "../shared/notifications.js";
 import { sessionUsageLines } from "../shared/usage-summary.js";
@@ -75,6 +83,35 @@ interface PastActionProps {
   onFork: (target: ForkTargetView, from: HTMLElement | null) => void;
 }
 
+/**
+ * When a refresh takes away the button that has focus, its row gets it, so the place in the list
+ * isn't lost (NFR-8, 0037). It never takes focus from somewhere the user has moved to.
+ */
+function useKeepFocusInRow() {
+  const last = useRef<{ button: Element; row: HTMLElement | null } | null>(
+    null,
+  );
+  useLayoutEffect(() => {
+    const was = last.current;
+    if (was === null || was.button.isConnected) return;
+    last.current = null;
+    const active = document.activeElement;
+    if (active === null || active === document.body) was.row?.focus();
+  });
+  return {
+    onFocus: (event: FocusEvent) => {
+      last.current = {
+        button: event.target,
+        row: event.target.closest<HTMLElement>("[data-session-key]"),
+      };
+    },
+    onBlur: (event: FocusEvent) => {
+      // When the window loses focus, as when Resume opens a terminal, the button keeps its own.
+      if (document.activeElement !== event.target) last.current = null;
+    },
+  };
+}
+
 /** Open or Resume, and Fork, for a session found in History or search (FR-35, FR-36, 0035). */
 function PastActions({
   sessionId,
@@ -97,17 +134,23 @@ function PastActions({
   folderUsable: boolean;
   props: PastActionProps;
 }) {
-  const [pending, setPending] = useState(false);
+  // The action that was pressed, so its label stays if a refresh changes what's offered (0037).
+  const [pending, setPending] = useState<Extract<
+    SessionAction,
+    "open" | "resume"
+  > | null>(null);
   const [result, setResult] = useState<{
     did: string;
     reply: ActionReply;
   } | null>(null);
   const forkButton = useRef<HTMLButtonElement>(null);
-  const action = pastAction({
+  const keepFocus = useKeepFocusInRow();
+  const offered = pastAction({
     inList,
     folderUsable,
     ...(listedAs === undefined ? {} : { listedAs }),
   });
+  const action = pending ?? offered;
   return (
     <>
       {(action !== undefined || folderUsable) && (
@@ -115,26 +158,29 @@ function PastActions({
           role="group"
           aria-label={`Actions for ${label}`}
           className={styles.actions}
+          {...keepFocus}
         >
           {action !== undefined && (
             <Button
               data-action={action}
               className={styles.button}
-              isPending={pending}
+              isPending={pending !== null}
               onPress={() => {
                 const did = ACTION_LABELS[action];
-                setPending(true);
+                setPending(action);
                 // Claude Code may list this conversation's session under another ID (0036).
                 const key =
                   action === "open" ? (openId ?? sessionId) : sessionId;
                 void postAction({ action, key }).then(({ reply }) => {
-                  setPending(false);
+                  setPending(null);
                   setResult({ did, reply });
                   props.announce(`${did}, ${label}: ${reply.message}`);
                 });
               }}
             >
-              {pending ? PENDING_LABELS[action] : ACTION_LABELS[action]}
+              {pending !== null
+                ? PENDING_LABELS[action]
+                : ACTION_LABELS[action]}
             </Button>
           )}
           {folderUsable && (
@@ -142,7 +188,7 @@ function PastActions({
               ref={forkButton}
               data-action="fork"
               className={styles.button}
-              isDisabled={pending}
+              isDisabled={pending !== null}
               onPress={() => {
                 props.onFork(
                   { key: sessionId, label, folder },
@@ -158,7 +204,13 @@ function PastActions({
       {!folderUsable && (
         <p className={styles.note}>
           Its folder is gone or isn&apos;t on a local drive, so it can&apos;t be{" "}
-          {action === "open" ? "forked" : "resumed or forked"} from here.
+          {offered === "open" ? "forked" : "resumed or forked"} from here.
+        </p>
+      )}
+      {inList === null && folderUsable && (
+        <p className={styles.note}>
+          Couldn&apos;t check whether it&apos;s still running, so it can&apos;t
+          be opened or resumed from here. Search again to check.
         </p>
       )}
       {inList === true && (
@@ -298,6 +350,7 @@ export function HistoryView(props: PastActionProps & { now: number }) {
                 key={entry.sessionId}
                 className={styles.row}
                 data-session-key={entry.sessionId}
+                tabIndex={-1}
               >
                 <div className={styles.summary}>
                   <span className={styles.name}>

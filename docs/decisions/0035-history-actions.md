@@ -1,6 +1,6 @@
 # 0035: What History and Search offer for listed sessions
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0037](0037-unchecked-results.md)
 - **Date:** 2026-12-28
 - **Follows:** [0034](0034-installable-app.md)
 - **Amends:** [0026](0026-iteration-4-page.md), and FR-35 and FR-36 in [requirements.md](../requirements.md)
@@ -21,7 +21,7 @@ The owner chose the first option each time.
 
 ## Consequences
 
-- History and search results say what a listed session is: running, background, or finished. Background sessions offer Open, finished ones Resume, and running interactive ones only Fork, with a note that they're running.
+- What a listed session offers in History and search results depends on what it is. Background sessions offer Open, finished ones Resume, and running interactive ones only Fork, with a note that they're running. Only running ones say what they are.
 - The server's Open also takes a session Claude Code lists that the main list no longer shows. Stop, Delete, and Send still don't.
 - Open attaches from any folder, so it's offered even when the session's folder can't be used.
 - Resume keeps its checks: a fresh listing must show that the session isn't running (C-9).

@@ -258,10 +258,11 @@ const history = createHistory({
 // Search reads History's list of transcripts, only while a search runs (FR-36, C-16).
 const search = createSearch({
   files: () => history.files(),
-  describe: (ids) => {
+  places: (ids) => {
     const { sessions, hidden } = poller.state();
-    return history.describe(ids, sessions, hidden);
+    return history.places(ids, sessions, hidden);
   },
+  describe: (ids) => history.describe(ids),
 });
 let server: Awaited<ReturnType<typeof startServer>>;
 try {
