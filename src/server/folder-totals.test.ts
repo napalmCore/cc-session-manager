@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   renameSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -54,10 +55,10 @@ function write(n: number, text: string, project = "p"): string {
   return file;
 }
 
-function subagent(n: number, text: string): string {
+function subagent(n: number, text: string, name = "a"): string {
   const folder = join(root, "p", id(n), "subagents");
   mkdirSync(folder, { recursive: true });
-  const file = join(folder, "agent-a.jsonl");
+  const file = join(folder, `agent-${name}.jsonl`);
   writeFileSync(file, text);
   return file;
 }
@@ -235,7 +236,9 @@ describe("a folder's totals (FR-53)", () => {
     write(1, start(T0) + reply(T0), "a");
     const { ask } = make();
     expect((await ask()).totals.usage.input).toBe(100);
-    write(1, start(T0) + reply(T0) + reply(T0) + reply(T0), "z");
+    const newer = write(1, start(T0) + reply(T0) + reply(T0) + reply(T0), "z");
+    // Both can be written within the clock's smallest step.
+    utimesSync(newer, new Date(), new Date(Date.now() + 10_000));
     const { totals, sessions } = await ask();
     expect(totals).toMatchObject({ sessions: 1, usage: { input: 300 } });
     expect(sessions[0]?.usage?.groups[0]?.input).toBe(300);
@@ -297,13 +300,14 @@ describe("a session that can't be read to its end (FR-53)", () => {
   });
 
   it("isn't given up on while its other files are still being read", async () => {
-    // One file is locked all along, and the others take many requests.
-    write(
-      1,
-      start(T0) +
-        Array.from({ length: 12 }, () => reply(T0, { pad: 1000 })).join(""),
-    );
+    // The locked file is tried first in each request, and the other takes many.
+    write(1, start(T0) + reply(T0));
     subagent(1, reply(T0));
+    subagent(
+      1,
+      Array.from({ length: 11 }, () => reply(T0, { pad: 1000 })).join(""),
+      "b",
+    );
     const { reader, ask } = make({ budgetBytes: 2_000 });
     const unlock = lock(reader, "agent-a");
     const seen: number[] = [];
