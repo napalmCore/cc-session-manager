@@ -397,6 +397,8 @@ describe("details beside the results (FR-36)", () => {
               lastActivityAt: 42,
               inList: false,
               listedAs: "background" as const,
+              openId: "abcd1234",
+              cleared: true as const,
             },
           ]),
         ),
@@ -413,6 +415,8 @@ describe("details beside the results (FR-36)", () => {
       lastActivityAt: 42,
       inList: false,
       listedAs: "background",
+      openId: "abcd1234",
+      cleared: true,
     });
 
     const failing = createSearch({

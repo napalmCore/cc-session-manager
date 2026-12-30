@@ -36,6 +36,9 @@ export interface SearchHit {
   inList?: boolean;
   /** What the session is, when it's still listed (0035). */
   listedAs?: ListedAs;
+  /** The short ID Open takes, and whether `/clear` left this conversation (0036). */
+  openId?: string;
+  cleared?: true;
   folderUsable?: boolean;
 }
 
@@ -46,6 +49,8 @@ export interface SearchDetails {
   lastActivityAt: number | null;
   inList: boolean;
   listedAs?: ListedAs;
+  openId?: string;
+  cleared?: true;
   folderUsable?: boolean;
 }
 
@@ -394,6 +399,8 @@ export function createSearch(options: SearchOptions) {
           hit.lastActivityAt = found.lastActivityAt;
           hit.inList = found.inList;
           if (found.listedAs !== undefined) hit.listedAs = found.listedAs;
+          if (found.openId !== undefined) hit.openId = found.openId;
+          if (found.cleared !== undefined) hit.cleared = found.cleared;
           if (found.folderUsable !== undefined)
             hit.folderUsable = found.folderUsable;
         }

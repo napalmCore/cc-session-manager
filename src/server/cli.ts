@@ -489,6 +489,7 @@ actionsRef.current = createActionTracker({
     // session was saved.
     return checked.ok ? entry.folder : null;
   },
+  placeOf: (sessionId, listing) => history.placeOf(sessionId, listing),
   transcriptExists: (sessionId) => transcriptExists(sessionId),
   lastActivity: async (sessionId) =>
     (await history.find(sessionId))?.lastActivityAt ?? null,

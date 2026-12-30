@@ -2,6 +2,7 @@ import { lstat, open, readdir } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { SessionUsage, SessionView } from "../shared/protocol.js";
 import { listedAs, type ListedAs } from "../shared/session-actions.js";
+import { isAtRest } from "../shared/send.js";
 import type { SearchDetails } from "./search.js";
 import {
   claudeProjectsDirectory,
@@ -41,6 +42,10 @@ export interface HistoryEntry {
    * whether Open or Resume is offered (0035).
    */
   listedAs?: ListedAs;
+  /** The short ID Open takes, when it opens this conversation (0036). */
+  openId?: string;
+  /** True when a listed background session left this conversation with `/clear` (0036). */
+  cleared?: true;
   /**
    * False when the folder is gone or isn't on a local drive, so Resume and Fork aren't offered
    * (FR-33). Absent when it couldn't be checked.
@@ -55,29 +60,89 @@ export interface HistoryPage {
   sessions: HistoryEntry[];
 }
 
-type Listed = Pick<HistoryEntry, "inList" | "listedAs">;
+/** Where a conversation stands beside the sessions listed. */
+export type Listed = Pick<
+  HistoryEntry,
+  "inList" | "listedAs" | "openId" | "cleared"
+>;
+
+/** For each conversation a background session began with `/clear`, the one it left (0036). */
+type ClearedFrom = ReadonlyMap<string, string>;
+
+/**
+ * The conversation Open shows for a background session, and the ones it left with `/clear`.
+ * While the session runs, Claude Code lists the current one's ID. Without a process it lists the
+ * first one's, though Open still goes to the newest (0036).
+ */
+function conversationsOf(
+  session: SessionView,
+  sessionId: string,
+  from: ClearedFrom,
+): { current: string; left: string[] } {
+  const chain = new Set([sessionId]);
+  const earlier: string[] = [];
+  for (
+    let id = from.get(sessionId);
+    id !== undefined && !chain.has(id);
+    id = from.get(id)
+  ) {
+    chain.add(id);
+    earlier.push(id);
+  }
+  let current = sessionId;
+  while (session.pid === undefined) {
+    const next = [...from].filter(([, left]) => left === current);
+    const id = next[0]?.[0];
+    // With two to choose from, nothing says which is the session's, so it goes no further.
+    if (id === undefined || next.length > 1 || chain.has(id)) break;
+    earlier.push(current);
+    chain.add(id);
+    current = id;
+  }
+  return { current, left: earlier };
+}
 
 /** Looks up where a session is listed: the main list first, then what it no longer shows. */
 function listedLookup(
   listing: SessionView[],
   hidden: SessionView[],
+  from: ClearedFrom,
 ): (sessionId: string) => Listed {
   const found = new Map<string, Listed>();
+  const cleared = new Set<string>();
+  const unsettled = new Set<string>();
   const add = (session: SessionView, inList: boolean) => {
-    const { sessionId } = session;
-    if (sessionId === undefined) return;
+    if (session.sessionId === undefined) return;
     const as = listedAs(session);
+    let { sessionId } = session;
+    if (as === "background") {
+      const { current, left } = conversationsOf(session, sessionId, from);
+      for (const id of left) cleared.add(id);
+      // Listed under a conversation it left, with no process but not at rest: it may be running.
+      if (current !== sessionId && !isAtRest(session)) unsettled.add(sessionId);
+      sessionId = current;
+    }
     // A session listed twice counts as running if either is, so it's never resumed twice (C-9).
     if (found.has(sessionId) && as !== "running") return;
     found.set(sessionId, {
       inList: inList || found.get(sessionId)?.inList === true,
       ...(as === undefined ? {} : { listedAs: as }),
+      ...(as === "background" && session.id !== undefined
+        ? { openId: session.id }
+        : {}),
     });
   };
   for (const session of listing) add(session, true);
   for (const session of hidden) add(session, false);
-  return (sessionId) => found.get(sessionId) ?? { inList: false };
+  return (sessionId) => ({
+    ...(found.get(sessionId) ?? { inList: false }),
+    ...(cleared.has(sessionId) ? { cleared: true } : {}),
+    ...(unsettled.has(sessionId) ? { listedAs: "running" } : {}),
+  });
 }
+
+const anyBackground = (sessions: SessionView[]) =>
+  sessions.some((session) => listedAs(session) === "background");
 
 interface TranscriptFile {
   sessionId: string;
@@ -95,6 +160,7 @@ interface Known {
   firstTimestamp: number | null;
   lastTimestamp: number | null;
   title: string | undefined;
+  clearedFrom?: string;
 }
 
 /** A transcript with messages, ready to sort and page. */
@@ -126,15 +192,42 @@ function wholeLines(
   return lines;
 }
 
-function fieldsOf(line: string): { cwd?: unknown; timestamp?: unknown } | null {
+interface Fields {
+  type?: unknown;
+  cwd?: unknown;
+  timestamp?: unknown;
+  sessionId?: unknown;
+  sessionKind?: unknown;
+  sessions?: unknown;
+}
+
+function fieldsOf(line: string): Fields | null {
   try {
     const parsed: unknown = JSON.parse(line);
     return parsed !== null && typeof parsed === "object"
-      ? (parsed as { cwd?: unknown; timestamp?: unknown })
+      ? (parsed as Fields)
       : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * The conversation a `derived-from` line says this one was cleared from. A fork's line repeats its
+ * original's link beside its own, so a line with a fork in it isn't one (0036).
+ */
+function clearedFromOf(fields: Fields, sessionId: string): string | undefined {
+  if (fields.type !== "derived-from" || fields.sessionId !== sessionId) return;
+  if (!Array.isArray(fields.sessions)) return;
+  const sources = (fields.sessions as unknown[]).filter(
+    (source): source is { id?: unknown; via?: unknown } =>
+      typeof source === "object" && source !== null,
+  );
+  if (sources.some(({ via }) => via === "fork")) return;
+  const id = sources.find(({ via }) => via === "clear")?.id;
+  return typeof id === "string" && isValidSessionId(id) && id !== sessionId
+    ? id
+    : undefined;
 }
 
 function timeOf(value: unknown): number | null {
@@ -144,13 +237,16 @@ function timeOf(value: unknown): number | null {
 }
 
 /**
- * Reads only the allowed metadata from a transcript's first 64 KB: the first `cwd`, and the
- * first timestamp. No message text is kept (C-12).
+ * Reads only the allowed metadata from a transcript's first 64 KB: the first `cwd`, the first
+ * timestamp, and for a background session's conversation, the one it was cleared from (0036). No
+ * message text is kept (C-12).
  */
 export async function readHead(file: string): Promise<{
   folder: string | null;
   firstTimestamp: number | null;
+  clearedFrom?: string;
 }> {
+  const sessionId = basename(file, ".jsonl");
   const handle = await open(file, "r");
   try {
     const buffer = Buffer.alloc(HEAD_BYTES);
@@ -158,11 +254,20 @@ export async function readHead(file: string): Promise<{
     const text = buffer.subarray(0, bytesRead).toString("utf8");
     let folder: string | null = null;
     let firstTimestamp: number | null = null;
+    let clearedFrom: string | undefined;
+    let background = false;
     for (const line of wholeLines(text, false, bytesRead === HEAD_BYTES)) {
       if (folder !== null && firstTimestamp !== null) break;
-      if (!line.includes('"cwd"') && !line.includes('"timestamp"')) continue;
+      if (
+        !line.includes('"cwd"') &&
+        !line.includes('"timestamp"') &&
+        !line.includes('"derived-from"')
+      )
+        continue;
       const fields = fieldsOf(line);
       if (fields === null) continue;
+      clearedFrom ??= clearedFromOf(fields, sessionId);
+      if (fields.sessionKind === "bg") background = true;
       if (
         folder === null &&
         typeof fields.cwd === "string" &&
@@ -172,7 +277,11 @@ export async function readHead(file: string): Promise<{
       }
       firstTimestamp ??= timeOf(fields.timestamp);
     }
-    return { folder, firstTimestamp };
+    return {
+      folder,
+      firstTimestamp,
+      ...(background && clearedFrom !== undefined ? { clearedFrom } : {}),
+    };
   } finally {
     await handle.close();
   }
@@ -229,6 +338,10 @@ export function createHistory(options: HistoryOptions) {
   const root = options.root ?? claudeProjectsDirectory();
   const now = options.now ?? Date.now;
   const known = new Map<string, Known>();
+  const links = new Map<
+    string,
+    Pick<Known, "size" | "mtimeMs" | "clearedFrom">
+  >();
   let listed: { at: number; files: TranscriptFile[] } | null = null;
   let queue: Promise<unknown> = Promise.resolve();
 
@@ -288,6 +401,7 @@ export function createHistory(options: HistoryOptions) {
     // What's known about deleted transcripts is dropped.
     const present = new Set(files.map((file) => file.file));
     for (const file of known.keys()) if (!present.has(file)) known.delete(file);
+    for (const file of links.keys()) if (!present.has(file)) links.delete(file);
     listed = { at: now(), files };
     return files;
   };
@@ -351,6 +465,38 @@ export function createHistory(options: HistoryOptions) {
     return indexed;
   };
 
+  /** The conversation a transcript was cleared from, reading only its start, once (0036). */
+  const linkOf = async (entry: TranscriptFile): Promise<string | undefined> => {
+    for (const hit of [known.get(entry.file), links.get(entry.file)]) {
+      if (hit?.size === entry.size && hit.mtimeMs === entry.mtimeMs) {
+        return hit.clearedFrom;
+      }
+    }
+    try {
+      const { clearedFrom } = await readHead(entry.file);
+      links.set(entry.file, {
+        size: entry.size,
+        mtimeMs: entry.mtimeMs,
+        ...(clearedFrom === undefined ? {} : { clearedFrom }),
+      });
+      return clearedFrom;
+    } catch {
+      return undefined;
+    }
+  };
+
+  /** Where sessions are listed. Transcripts are read for links only if a background one is. */
+  const lookup = async (listing: SessionView[], hidden: SessionView[]) => {
+    const from = new Map<string, string>();
+    if (anyBackground(listing) || anyBackground(hidden)) {
+      for (const file of await listFiles()) {
+        const left = await linkOf(file);
+        if (left !== undefined) from.set(file.sessionId, left);
+      }
+    }
+    return listedLookup(listing, hidden, from);
+  };
+
   const entryOf = (file: Indexed, listed: Listed): HistoryEntry => {
     const lastActivityAt = file.known.lastTimestamp ?? Math.round(file.mtimeMs);
     return {
@@ -399,7 +545,7 @@ export function createHistory(options: HistoryOptions) {
           at * HISTORY_PAGE_SIZE,
           (at + 1) * HISTORY_PAGE_SIZE,
         );
-        const listed = listedLookup(listing, hidden);
+        const listed = await lookup(listing, hidden);
         const entries = slice.map((file) =>
           entryOf(file, listed(file.sessionId)),
         );
@@ -462,7 +608,7 @@ export function createHistory(options: HistoryOptions) {
     ): Promise<Map<string, SearchDetails>> {
       return inTurn(async () => {
         const wanted = new Set(sessionIds.filter(isValidSessionId));
-        const listed = listedLookup(listing, hidden);
+        const listed = await lookup(listing, hidden);
         const found = new Map<string, SearchDetails>();
         for (const file of await listFiles()) {
           if (!wanted.has(file.sessionId)) continue;
@@ -479,6 +625,11 @@ export function createHistory(options: HistoryOptions) {
         }
         return found;
       });
+    },
+
+    /** Where one conversation stands beside the sessions listed, for Resume's check (0036). */
+    placeOf(sessionId: string, listing: SessionView[]): Promise<Listed> {
+      return inTurn(async () => (await lookup(listing, []))(sessionId));
     },
 
     /** Finds a past session's folder by its ID, for Resume and Fork from History. */

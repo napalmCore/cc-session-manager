@@ -1,7 +1,8 @@
+import { isAtRest } from "../shared/send.js";
 import type { SessionView } from "../shared/protocol.js";
 import type { LeftoverRecord } from "./leftovers-helper.js";
 import type { FolderListing } from "./folder-picker.js";
-import type { HistoryPage } from "./history.js";
+import type { HistoryPage, Listed } from "./history.js";
 import type {
   ForkRequest,
   ForkTarget,
@@ -174,6 +175,11 @@ export interface ActionTrackerOptions {
   historyFolder?: (sessionId: string) => Promise<string | null>;
   /** Whether a session's saved conversation is on disk, checked before a fork (FR-33). */
   transcriptExists?: (sessionId: string) => Promise<boolean>;
+  /**
+   * Where a conversation stands beside the sessions in this listing: whether a background session
+   * left it with `/clear`, or continues it under another ID (0036).
+   */
+  placeOf: (sessionId: string, listing: SessionView[]) => Promise<Listed>;
   /** When a past session's transcript last had a timestamped line, for Resume from History. */
   lastActivity?: (sessionId: string) => Promise<number | null>;
   now?: () => number;
@@ -460,7 +466,9 @@ export function createActionTracker(options: ActionTrackerOptions) {
 
   /**
    * Resume of a session Claude Code no longer lists, found in History (FR-35, FR-14). A fresh
-   * listing comes first (C-9): a session listed again isn't resumed from here.
+   * listing comes first (C-9): a session listed again isn't resumed from here, unless it's only
+   * listed by a background session at rest, which left it with `/clear`. Nor is the conversation
+   * such a session moved to, which Open continues (0036).
    */
   const resumeFromHistory = async (key: string): Promise<ActionResult> => {
     const executor = options.executors.resume;
@@ -470,33 +478,62 @@ export function createActionTracker(options: ActionTrackerOptions) {
     if (isStale(options.listing())) return refused(STALE);
     const folder = await options.historyFolder(key);
     if (folder === null) return refused("That session isn't listed.");
-    if (locks.has(key)) {
-      return refused("Another action on this session is still running.");
-    }
-    locks.add(key);
+    const held = new Set<string>();
+    // Other actions on a background session lock its short ID, so this holds that too (NFR-10).
+    const hold = (sessions: SessionView[]): boolean => {
+      const wanted = [
+        key,
+        ...sessions.flatMap(({ id, sessionId }) =>
+          sessionId === key && id !== undefined ? [id] : [],
+        ),
+      ].filter((name) => !held.has(name));
+      if (wanted.some((name) => locks.has(name))) return false;
+      for (const name of wanted) {
+        held.add(name);
+        locks.add(name);
+      }
+      return true;
+    };
+    const busy = () =>
+      refused("Another action on this session is still running.");
+    const { sessions, hidden = [] } = options.listing();
+    if (!hold([...sessions, ...hidden])) return busy();
     try {
       let fresh: SessionView[];
+      let place: Listed;
       try {
         fresh = await options.freshListing();
+        place = await options.placeOf(key, fresh);
       } catch {
         return {
           outcome: "unknown",
           message: "Couldn't check the session's current state.",
         };
       }
-      if (fresh.some((other) => other.sessionId === key)) {
+      if (!hold(fresh)) return busy();
+      const listed = fresh.filter((other) => other.sessionId === key);
+      if (listed.length === 0 && place.listedAs === "background") {
+        return refused(
+          "That conversation belongs to a background session. Open it instead.",
+        );
+      }
+      const left = place.cleared === true && place.listedAs === undefined;
+      if (listed.length > 0 && !(left && listed.every(isAtRest))) {
         return refused(
           "That session is listed again. Use it from the session list.",
         );
       }
       // A background row's session ID can appear a poll after the row does, so a session
       // listed in the same folder without one, or a transcript still being written, may be this
-      // one, still running (C-9).
+      // one, still running (C-9). So may a session that was listed under it and now has no ID.
       const sameFolder = (cwd: string | undefined) =>
         cwd !== undefined && cwd.toLowerCase() === folder.toLowerCase();
       if (
         fresh.some(
-          (other) => other.sessionId === undefined && sameFolder(other.cwd),
+          (other) =>
+            other.sessionId === undefined &&
+            (sameFolder(other.cwd) ||
+              (other.id !== undefined && held.has(other.id))),
         )
       ) {
         return refused(
@@ -523,7 +560,7 @@ export function createActionTracker(options: ActionTrackerOptions) {
         statusLabel: "finished",
       });
     } finally {
-      locks.delete(key);
+      for (const name of held) locks.delete(name);
     }
   };
 
@@ -570,6 +607,10 @@ export function createActionTracker(options: ActionTrackerOptions) {
         return resumeFromHistory(key);
       }
       return refused("That session isn't listed.");
+    }
+    // It may have left this conversation with `/clear`, which that check finds out (0036).
+    if (action === "resume" && isValidSessionId(key) && isAtRest(session)) {
+      return resumeFromHistory(key);
     }
     if (!permits(action, session))
       return refused("That action isn't available for this session.");

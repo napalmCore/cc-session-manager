@@ -82,6 +82,8 @@ function PastActions({
   folder,
   inList,
   listedAs,
+  openId,
+  cleared,
   folderUsable,
   props,
 }: {
@@ -90,6 +92,8 @@ function PastActions({
   folder: string | null;
   inList: boolean | null;
   listedAs: ListedAs | undefined;
+  openId: string | undefined;
+  cleared: boolean;
   folderUsable: boolean;
   props: PastActionProps;
 }) {
@@ -120,13 +124,14 @@ function PastActions({
               onPress={() => {
                 const did = ACTION_LABELS[action];
                 setPending(true);
-                void postAction({ action, key: sessionId }).then(
-                  ({ reply }) => {
-                    setPending(false);
-                    setResult({ did, reply });
-                    props.announce(`${did}, ${label}: ${reply.message}`);
-                  },
-                );
+                // Claude Code may list this conversation's session under another ID (0036).
+                const key =
+                  action === "open" ? (openId ?? sessionId) : sessionId;
+                void postAction({ action, key }).then(({ reply }) => {
+                  setPending(false);
+                  setResult({ did, reply });
+                  props.announce(`${did}, ${label}: ${reply.message}`);
+                });
               }}
             >
               {pending ? PENDING_LABELS[action] : ACTION_LABELS[action]}
@@ -161,6 +166,11 @@ function PastActions({
           Also in the session list.
           {listedAs === "running" &&
             " It's still running, so it can't be resumed."}
+        </p>
+      )}
+      {cleared && (
+        <p className={styles.note}>
+          Its background session moved to a newer conversation after /clear.
         </p>
       )}
       {result !== null && (
@@ -308,6 +318,8 @@ export function HistoryView(props: PastActionProps & { now: number }) {
                   folder={entry.folder}
                   inList={entry.inList}
                   listedAs={entry.listedAs}
+                  openId={entry.openId}
+                  cleared={entry.cleared === true}
                   folderUsable={entry.folderUsable}
                   props={props}
                 />
@@ -579,6 +591,8 @@ function SearchHitRow({
         folder={hit.folder}
         inList={hit.inList}
         listedAs={hit.listedAs}
+        openId={hit.openId}
+        cleared={hit.cleared === true}
         folderUsable={hit.folderUsable}
         props={props}
       />

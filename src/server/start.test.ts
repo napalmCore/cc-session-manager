@@ -397,6 +397,7 @@ describe("one Start at a time (NFR-14)", () => {
         }),
     );
     const tracker = createActionTracker({
+      placeOf: () => Promise.resolve({ inList: false }),
       listing: () => ({
         sessions: [],
         lastSuccessAt: Date.now(),

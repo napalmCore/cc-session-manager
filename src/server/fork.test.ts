@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionView } from "../shared/protocol.js";
+import type { Listed } from "./history.js";
 import {
   createActionTracker,
   type ActionExecutors,
@@ -166,6 +167,7 @@ function tracker(options: {
   transcriptExists?: (id: string) => Promise<boolean>;
   lastActivity?: (id: string) => Promise<number | null>;
   stale?: boolean;
+  placeOf?: () => Promise<Listed>;
   fork?: (
     request: ForkRequest,
     target: { sessionId: string; folder: string },
@@ -199,6 +201,7 @@ function tracker(options: {
     historyFolder: options.historyFolder ?? (() => Promise.resolve(null)),
     transcriptExists: options.transcriptExists ?? (() => Promise.resolve(true)),
     lastActivity: options.lastActivity ?? (() => Promise.resolve(0)),
+    placeOf: options.placeOf ?? (() => Promise.resolve({ inList: false })),
   });
   return { t, fork, resume };
 }
@@ -328,6 +331,178 @@ describe("Resume from History (FR-35, FR-14, C-9)", () => {
       "refused",
     );
     expect(resume).not.toHaveBeenCalled();
+  });
+
+  describe("a conversation a background session left with /clear (0036)", () => {
+    const job = (pid?: number, state = "done") =>
+      toSessionView({
+        id: "abcd1234",
+        sessionId: PAST_ID,
+        kind: "background",
+        state,
+        cwd: "C:\\work\\past",
+        ...(pid === undefined ? {} : { pid }),
+      });
+    const terminal = toSessionView({
+      sessionId: PAST_ID,
+      kind: "interactive",
+      status: "idle",
+      pid: 9,
+    });
+    const attempt = async (options: {
+      listing?: SessionView[];
+      fresh?: SessionView[];
+      placeOf?: () => Promise<Listed>;
+    }) => {
+      const { t, resume } = tracker({
+        historyFolder: () => Promise.resolve("C:\\work\\past"),
+        placeOf: () => Promise.resolve({ inList: false, cleared: true }),
+        ...options,
+      });
+      const { outcome } = await t.handle({ action: "resume", key: PAST_ID });
+      expect(resume).toHaveBeenCalledTimes(outcome === "started" ? 1 : 0);
+      return outcome;
+    };
+
+    it("resumes it while that session, listed or hidden, has no process", async () => {
+      expect(await attempt({ listing: [job()] })).toBe("started");
+      expect(await attempt({ listing: [], fresh: [job()] })).toBe("started");
+    });
+
+    it("refuses if anything listed under its ID is running", async () => {
+      expect(await attempt({ listing: [job(8)] })).toBe("refused");
+      expect(await attempt({ listing: [job()], fresh: [job(8)] })).toBe(
+        "refused",
+      );
+      expect(
+        await attempt({ listing: [job()], fresh: [job(), terminal] }),
+      ).toBe("refused");
+    });
+
+    it("refuses if it wasn't left, or that can't be told", async () => {
+      expect(
+        await attempt({
+          listing: [job()],
+          placeOf: () => Promise.resolve({ inList: false }),
+        }),
+      ).toBe("refused");
+      expect(
+        await attempt({
+          listing: [job()],
+          placeOf: () => Promise.reject(new Error("no")),
+        }),
+      ).toBe("unknown");
+    });
+
+    it("refuses if that session has no process but isn't at rest, or isn't a background one", async () => {
+      for (const state of ["working", "blocked"]) {
+        expect(await attempt({ listing: [job(undefined, state)] })).toBe(
+          "refused",
+        );
+        expect(await attempt({ fresh: [job(undefined, state)] })).toBe(
+          "refused",
+        );
+      }
+      const other = { ...job(), kind: "interactive" };
+      expect(await attempt({ fresh: [job(), other] })).toBe("refused");
+    });
+
+    it("refuses the conversation that session moved to, which Open continues", async () => {
+      expect(
+        await attempt({
+          placeOf: () =>
+            Promise.resolve({
+              inList: true,
+              listedAs: "background",
+              openId: "abcd1234",
+            }),
+        }),
+      ).toBe("refused");
+    });
+
+    it("refuses if the session listed under it is now listed with no session ID (C-9)", async () => {
+      const nameless = { ...job(8, "working"), cwd: "C:\\work\\elsewhere" };
+      delete nameless.sessionId;
+      expect(await attempt({ listing: [job()], fresh: [nameless] })).toBe(
+        "refused",
+      );
+    });
+
+    it("holds the session's lock while it waits for the fresh listing (NFR-10)", async () => {
+      let answer: (listing: SessionView[]) => void = () => {};
+      const remove = vi.fn();
+      const freshListing = vi.fn(
+        () => new Promise<SessionView[]>((resolve) => (answer = resolve)),
+      );
+      const t = createActionTracker({
+        listing: () => ({
+          sessions: [job()],
+          lastSuccessAt: Date.now(),
+          lastPollFailed: false,
+        }),
+        freshListing,
+        executors: {
+          delete: remove,
+          resume: () => Promise.resolve({ outcome: "started", message: "Ok." }),
+        },
+        isProtected: () => false,
+        historyFolder: () => Promise.resolve("C:\\work\\past"),
+        placeOf: () => Promise.resolve({ inList: false, cleared: true }),
+      });
+      const resuming = t.handle({ action: "resume", key: PAST_ID });
+      await vi.waitFor(() => {
+        expect(freshListing).toHaveBeenCalled();
+      });
+      const second = await t.handle({ action: "delete", key: "abcd1234" });
+      expect(second.message).toMatch(/still running/);
+      expect(remove).not.toHaveBeenCalled();
+      answer([job()]);
+      expect((await resuming).outcome).toBe("started");
+    });
+
+    it.each(["listed already", "only in the fresh listing"])(
+      "shares the session's lock with its other actions, %s (NFR-10)",
+      async (when) => {
+        let finish = () => {};
+        const waiting = new Promise<void>((resolve) => (finish = resolve));
+        const done = { outcome: "succeeded" as const, message: "Done." };
+        const remove = vi.fn(() => waiting.then(() => done));
+        const resume = vi.fn(() => waiting.then(() => done));
+        let listing = [job()];
+        const t = createActionTracker({
+          listing: () => ({
+            sessions: listing,
+            lastSuccessAt: Date.now(),
+            lastPollFailed: false,
+          }),
+          freshListing: () => Promise.resolve([job()]),
+          executors: { delete: remove, resume },
+          isProtected: () => false,
+          historyFolder: () => Promise.resolve("C:\\work\\past"),
+          placeOf: () => Promise.resolve({ inList: false, cleared: true }),
+        });
+        const deleting = t.handle({ action: "delete", key: "abcd1234" });
+        await vi.waitFor(() => {
+          expect(remove).toHaveBeenCalled();
+        });
+        if (when !== "listed already") listing = [];
+        const second = await t.handle({ action: "resume", key: PAST_ID });
+        expect(second.message).toMatch(/still running/);
+        expect(resume).not.toHaveBeenCalled();
+        finish();
+        await deleting;
+
+        // And the other way round, with the lock let go afterwards.
+        listing = [job()];
+        const resuming = t.handle({ action: "resume", key: PAST_ID });
+        await vi.waitFor(() => {
+          expect(resume).toHaveBeenCalled();
+        });
+        await resuming;
+        const again = await t.handle({ action: "delete", key: "abcd1234" });
+        expect(again.outcome).toBe("succeeded");
+      },
+    );
   });
 
   it("refuses while a session in its folder has no ID yet, or it was active in the last minute (C-9)", async () => {

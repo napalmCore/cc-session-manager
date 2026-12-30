@@ -401,9 +401,11 @@ test.describe("what a listed session offers in History (0035)", () => {
             ...base,
             history: {
               ...base.history,
-              sessions: base.history.sessions
-                .slice(1)
-                .map((entry) => ({ ...entry, ...fields })),
+              sessions: base.history.sessions.slice(1).map((entry) => {
+                const shown = { ...entry };
+                delete shown.listedAs;
+                return { ...shown, ...fields };
+              }),
             },
           }
         : { outcome: "started", message: "Terminal started." };
@@ -421,6 +423,36 @@ test.describe("what a listed session offers in History (0035)", () => {
     await row.getByRole("button", { name: "Open" }).click();
     await expect(page.getByText("Open: Terminal started.")).toBeVisible();
     expect(requests.at(-1)).toEqual({ action: "open", key: LISTED_PAST_ID });
+  });
+
+  test("Open goes to the background session's short ID (0036)", async ({
+    page,
+  }) => {
+    show({ inList: true, listedAs: "background", openId: "abcd1234" });
+    await open(page);
+    await views(page).getByRole("link", { name: "History" }).click();
+    const row = page.getByRole("group", { name: /"Tidy the sample"/ });
+    await row.getByRole("button", { name: "Open" }).click();
+    await expect(page.getByText("Open: Terminal started.")).toBeVisible();
+    expect(requests.at(-1)).toEqual({ action: "open", key: "abcd1234" });
+  });
+
+  test("Resume and Fork, with a note, for a conversation left with /clear (0036)", async ({
+    page,
+  }) => {
+    show({ inList: false, cleared: true });
+    await open(page);
+    await views(page).getByRole("link", { name: "History" }).click();
+    const row = page.getByRole("group", { name: /"Tidy the sample"/ });
+    await expect(row.getByRole("button")).toHaveText(["Resume", "Fork…"]);
+    await expect(
+      page.getByText(
+        "Its background session moved to a newer conversation after /clear.",
+      ),
+    ).toBeVisible();
+    await row.getByRole("button", { name: "Resume" }).click();
+    await expect(page.getByText("Resume: Terminal started.")).toBeVisible();
+    expect(requests.at(-1)).toEqual({ action: "resume", key: LISTED_PAST_ID });
   });
 
   test("only Open for a background session whose folder has gone", async ({
