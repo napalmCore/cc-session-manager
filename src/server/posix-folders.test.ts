@@ -236,7 +236,7 @@ describe("checking a folder (FR-44)", () => {
         ...options,
         readTable: () => Promise.resolve(null),
       }),
-    ).toMatchObject({ ok: false });
+    ).toMatchObject({ ok: false, unchecked: true });
   });
 });
 

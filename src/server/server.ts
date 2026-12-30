@@ -27,7 +27,7 @@ import type { Search } from "./search.js";
 import { createSignIn } from "./sign-in.js";
 
 const LOOPBACK = "127.0.0.1";
-/** The body limit for most actions, and the larger one for Start's prompt (NFR-14). */
+/** The body limit for most actions, and the larger one for a prompt or a long folder (NFR-14). */
 const MAX_ACTION_BODY = 4096;
 const MAX_START_BODY = 32_768;
 export const HANDOVER_LINK_MS = 60_000;
@@ -88,6 +88,8 @@ const actionRequestSchema = z.union([
     .object({
       action: z.literal("history"),
       page: z.number().int().min(0).max(100_000).optional(),
+      // Only compared with the folders in transcripts, never opened (C-27).
+      folder: z.string().max(4096).nullable().optional(),
     })
     .strict(),
   z
@@ -500,14 +502,15 @@ export async function startServer(
       } catch {
         return c.json({ outcome: "refused", message: "Invalid request" }, 400);
       }
-      // Only Start, Fork, and Send carry a prompt or message, so only they get the larger limit.
-      const isStart =
+      // Only Start, Fork, and Send carry a prompt or message, and History a folder as long as a
+      // transcript may name, so only they get the larger limit.
+      const mayBeLarge =
         typeof parsed === "object" &&
         parsed !== null &&
-        ["start", "fork", "send"].includes(
+        ["start", "fork", "send", "history"].includes(
           String((parsed as { action?: unknown }).action),
         );
-      if (!isStart && text.length > MAX_ACTION_BODY) {
+      if (!mayBeLarge && text.length > MAX_ACTION_BODY) {
         return c.json(
           { outcome: "refused", message: "Request too large" },
           413,

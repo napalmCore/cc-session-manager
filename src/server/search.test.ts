@@ -449,9 +449,11 @@ describe("what each result's session is (0037)", () => {
         throw new Error("no");
       },
     ]) {
+      // Written before the search starts, so a slow disk doesn't use up its time.
+      const file = transcript(10, [typed("needle")]);
       const search = createSearch({
-        files: () => Promise.resolve([transcript(10, [typed("needle")])]),
-        timeMs: 100,
+        files: () => Promise.resolve([file]),
+        timeMs: 1_000,
         places,
       });
       const id = search.start("needle") ?? "";

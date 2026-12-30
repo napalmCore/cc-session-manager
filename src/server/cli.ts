@@ -58,6 +58,7 @@ import { createSearch } from "./search.js";
 import {
   cachedDriveType,
   checkLocalFolder,
+  localFolderChecker,
   powershellDriveType,
 } from "./local-folder.js";
 import { createOpenExecutors, launchDetached } from "./open.js";
@@ -317,7 +318,7 @@ const historyReader = createTranscriptReader();
 const history = createHistory({
   read: (sessions) => historyReader.enrich(sessions),
   // The drive type is checked before the folder is touched, so network folders never are.
-  canUse: async (folder) => (await checkLocalFolder(folder, driveType)).ok,
+  checker: () => localFolderChecker(driveType),
 });
 // Search reads History's list of transcripts, only while a search runs (FR-36, C-16).
 const search = createSearch({
@@ -543,7 +544,8 @@ actionsRef.current = createActionTracker({
         : Promise.resolve(END_WINDOWS_ONLY),
   },
   isProtected: (session) => protection.isProtected(session),
-  history: (page, listing, hidden) => history.page(page, listing, hidden),
+  history: (page, listing, hidden, folder) =>
+    history.page(page, listing, hidden, folder),
   listFolders: createFolderPicker({
     driveType,
     // macOS and Linux have no drives: Browse starts from home, /, and local volumes (FR-44).

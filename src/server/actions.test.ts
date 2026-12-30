@@ -146,6 +146,29 @@ describe("a session only History still shows (0035)", () => {
   });
 });
 
+describe("a page of History (FR-51)", () => {
+  it.each([["C:\\x"], [null], [undefined]])(
+    "passes on the chosen folder %j as it is",
+    async (folder) => {
+      const history = vi.fn(() => Promise.reject(new Error("not needed")));
+      const tracker = createActionTracker({
+        placeOf: () => Promise.resolve({ inList: false }),
+        listing: () => ({
+          sessions: [],
+          lastSuccessAt: NOW,
+          lastPollFailed: false,
+        }),
+        freshListing: () => Promise.resolve([]),
+        executors: {},
+        isProtected: () => false,
+        history,
+      });
+      await tracker.handle({ action: "history", page: 3, folder });
+      expect(history).toHaveBeenCalledWith(3, [], [], folder);
+    },
+  );
+});
+
 describe("validation", () => {
   it.each([
     ["an unknown action", { action: "format", key: "abcd1234" }],

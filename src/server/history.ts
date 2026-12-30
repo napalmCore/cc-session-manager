@@ -3,6 +3,8 @@ import { basename, join } from "node:path";
 import type { SessionUsage, SessionView } from "../shared/protocol.js";
 import { listedAs, type ListedAs } from "../shared/session-actions.js";
 import { isAtRest } from "../shared/send.js";
+import { createFolderChecks, type CheckFolder } from "./folder-checks.js";
+import { folderKey } from "./folder-key.js";
 import type { SearchDetails } from "./search.js";
 import {
   claudeProjectsDirectory,
@@ -53,10 +55,29 @@ export interface HistoryEntry {
   folderUsable?: boolean;
 }
 
+/** A folder that sessions in History started in (FR-51). */
+export interface HistoryFolder {
+  /** As its most recently active session spells it, or null for sessions with no known folder. */
+  path: string | null;
+  count: number;
+  /** The last activity of its most recently active session. */
+  lastActivityAt: number;
+  /** Whether it can be used. Absent when it couldn't be checked, or for no known folder. */
+  usable?: boolean;
+}
+
+/** The folder a page of History is for: undefined for all, null for no known folder. */
+export type FolderChoice = string | null | undefined;
+
 export interface HistoryPage {
   page: number;
+  /** Pages and sessions of the chosen folder. */
   pages: number;
   total: number;
+  /** Sessions in all folders. */
+  allTotal: number;
+  /** Most recently active first, with no known folder last. */
+  folders: HistoryFolder[];
   sessions: HistoryEntry[];
 }
 
@@ -185,8 +206,14 @@ export interface HistoryOptions {
   /** A transcript reader of History's own, so live sessions keep their own budget. */
   read: UsageReader;
   now?: () => number;
-  /** Whether a folder can be used, checking the drive type before touching it (FR-33). */
-  canUse?: (folder: string) => Promise<boolean>;
+  /**
+   * Makes one request's check of whether a folder can be used, which looks at the drive or mount
+   * before touching the folder (0026, FR-44).
+   */
+  checker?: () => CheckFolder;
+  platform?: NodeJS.Platform;
+  /** How long a request waits for its folder checks. */
+  folderChecksMs?: number;
 }
 
 /** The whole lines of a buffer, leaving out a cut-off first or last line. */
@@ -280,6 +307,7 @@ export async function readHead(file: string): Promise<{
       if (
         folder === null &&
         typeof fields.cwd === "string" &&
+        fields.cwd !== "" &&
         fields.cwd.length <= 4096
       ) {
         folder = fields.cwd;
@@ -346,6 +374,13 @@ export function startTime(
 export function createHistory(options: HistoryOptions) {
   const root = options.root ?? claudeProjectsDirectory();
   const now = options.now ?? Date.now;
+  const keyOf = (folder: string) => folderKey(folder, options.platform);
+  const runChecks = createFolderChecks({
+    key: keyOf,
+    ...(options.folderChecksMs === undefined
+      ? {}
+      : { limitMs: options.folderChecksMs }),
+  });
   const known = new Map<string, Known>();
   const links = new Map<
     string,
@@ -522,35 +557,75 @@ export function createHistory(options: HistoryOptions) {
     };
   };
 
-  const usableFolder = async (
-    folder: string | null,
-  ): Promise<boolean | undefined> => {
-    if (folder === null) return false;
-    if (options.canUse === undefined) return undefined;
-    try {
-      return await options.canUse(folder);
-    } catch {
-      return undefined;
+  /**
+   * Whether each folder can be used, checking the first ones first. No known folder is never
+   * usable, and one that couldn't be checked in time is undefined (NFR-21).
+   */
+  const usableFolders = async (
+    folders: (string | null)[],
+  ): Promise<(folder: string | null) => boolean | undefined> => {
+    const found =
+      options.checker === undefined
+        ? new Map<string, boolean>()
+        : await runChecks(
+            folders.filter((folder) => folder !== null),
+            options.checker(),
+            // A page starts this before it waits for it, so it must never reject.
+          ).catch(() => new Map<string, boolean>());
+    return (folder) => (folder === null ? false : found.get(keyOf(folder)));
+  };
+
+  /** The folders sessions started in, from an index already sorted by last activity (FR-51). */
+  const foldersOf = (all: Indexed[]): HistoryFolder[] => {
+    const byKey = new Map<string | null, HistoryFolder>();
+    for (const { known: info, mtimeMs } of all) {
+      const key = info.folder === null ? null : keyOf(info.folder);
+      const folder = byKey.get(key);
+      if (folder !== undefined) folder.count += 1;
+      else {
+        byKey.set(key, {
+          path: info.folder,
+          count: 1,
+          lastActivityAt: info.lastTimestamp ?? Math.round(mtimeMs),
+        });
+      }
     }
+    const unknown = byKey.get(null);
+    byKey.delete(null);
+    return [...byKey.values(), ...(unknown === undefined ? [] : [unknown])];
+  };
+
+  /** The chosen folder's sessions. The choice is only compared, never opened (C-27). */
+  const inFolder = (all: Indexed[], choice: FolderChoice): Indexed[] => {
+    if (choice === undefined) return all;
+    const wanted = choice === null ? null : keyOf(choice);
+    return all.filter(({ known: { folder } }) =>
+      folder === null || wanted === null
+        ? folder === wanted
+        : keyOf(folder) === wanted,
+    );
   };
 
   return {
     /**
-     * One page of History. Transcripts with no timestamp, which have no messages, are left out
-     * and not counted. The page's usage is read within the reader's budget, so it may still be
-     * counting.
+     * One page of History, for all folders or a chosen one, with the list of folders.
+     * Transcripts with no timestamp, which have no messages, are left out and not counted. The
+     * page's usage is read within the reader's budget, so it may still be counting.
      */
-    page(
+    async page(
       page: number,
       listing: SessionView[],
       hidden: SessionView[] = [],
+      folder?: FolderChoice,
     ): Promise<HistoryPage> {
-      return inTurn(async () => {
+      const { answer, checks } = await inTurn(async () => {
         const all = await index();
-        const total = all.length;
+        const folders = foldersOf(all);
+        const chosen = inFolder(all, folder);
+        const total = chosen.length;
         const pages = Math.max(1, Math.ceil(total / HISTORY_PAGE_SIZE));
         const at = Math.min(Math.max(0, Math.floor(page)), pages - 1);
-        const slice = all.slice(
+        const slice = chosen.slice(
           at * HISTORY_PAGE_SIZE,
           (at + 1) * HISTORY_PAGE_SIZE,
         );
@@ -558,18 +633,11 @@ export function createHistory(options: HistoryOptions) {
         const entries = slice.map((file) =>
           entryOf(file, listed(file.sessionId)),
         );
-        // Each distinct folder is checked once a page.
-        const checks = new Map<string | null, Promise<boolean | undefined>>();
-        for (const entry of entries) {
-          if (!checks.has(entry.folder))
-            checks.set(entry.folder, usableFolder(entry.folder));
-        }
-        await Promise.all(
-          entries.map(async (entry) => {
-            const usable = await checks.get(entry.folder);
-            if (usable !== undefined) entry.folderUsable = usable;
-          }),
-        );
+        // The page's own folders are checked first, in case time runs out.
+        const checks = usableFolders([
+          ...entries.map((entry) => entry.folder),
+          ...folders.map(({ path }) => path),
+        ]);
 
         // Branch, model, and usage, through the reader's allow-list and budget.
         const views = entries.map(
@@ -597,8 +665,28 @@ export function createHistory(options: HistoryOptions) {
         } catch {
           // Usage stays unknown for this page; the rest still shows.
         }
-        return { page: at, pages, total, sessions: entries };
+        const answer: HistoryPage = {
+          page: at,
+          pages,
+          total,
+          allTotal: all.length,
+          folders,
+          sessions: entries,
+        };
+        return { answer, checks };
       });
+      // Waited for outside the turn, so a stuck disk doesn't hold up the next request too.
+      const usableOf = await checks;
+      for (const entry of answer.sessions) {
+        const usable = usableOf(entry.folder);
+        if (usable !== undefined) entry.folderUsable = usable;
+      }
+      for (const listedFolder of answer.folders) {
+        if (listedFolder.path === null) continue;
+        const usable = usableOf(listedFolder.path);
+        if (usable !== undefined) listedFolder.usable = usable;
+      }
+      return answer;
     },
 
     /** Every main transcript, newest changed first, for search (FR-36). */
@@ -622,24 +710,31 @@ export function createHistory(options: HistoryOptions) {
     },
 
     /** History's details for some sessions, for search results (FR-36). */
-    describe(sessionIds: string[]): Promise<Map<string, SearchDetails>> {
-      return inTurn(async () => {
+    async describe(sessionIds: string[]): Promise<Map<string, SearchDetails>> {
+      const found = await inTurn(async () => {
         const wanted = new Set(sessionIds.filter(isValidSessionId));
         const found = new Map<string, SearchDetails>();
         for (const file of await listFiles()) {
           if (!wanted.has(file.sessionId)) continue;
           const info = await knownOf(file);
           if (info === null) continue;
-          const usable = await usableFolder(info.folder);
           found.set(file.sessionId, {
             folder: info.folder,
             ...(info.title === undefined ? {} : { title: info.title }),
             lastActivityAt: info.lastTimestamp ?? Math.round(file.mtimeMs),
-            ...(usable === undefined ? {} : { folderUsable: usable }),
           });
         }
         return found;
       });
+      // Outside the turn, as for a page.
+      const usableOf = await usableFolders(
+        [...found.values()].map(({ folder }) => folder),
+      );
+      for (const details of found.values()) {
+        const usable = usableOf(details.folder);
+        if (usable !== undefined) details.folderUsable = usable;
+      }
+      return found;
     },
 
     /** Where one conversation stands beside the sessions listed, for Resume's check (0036). */
