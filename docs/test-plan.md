@@ -260,23 +260,26 @@ The NFR-9 review, by an independent agent on `7fc421f`, found no Critical or Hig
 
 ## 0.7.0
 
-- **Status:** in progress. The installable app (#119, decision 0034).
+- **Status:** in progress. The installable app (#119, decision 0034), and starting at login (#120, decision 0039).
 - **Exit criteria:** every check below done or recorded as not run, no Critical or High bug open, and an independent agent's security review of the sign-in change passed. The first review found a High (a saved sign-in taken by another user holding the port), fixed by keeping the sign-in per run (0034). The second review passed, with M-1, a hostile service worker left by another user holding the port, accepted by the owner and recorded in 0034.
 
 ### Requirements coverage
 
-| ID    | Automated                                                                                                                                | Live or manual check | Status  |
-| ----- | ---------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | ------- |
-| FR-48 | `server` tests: sign-out, guards, closing pages, `Clear-Site-Data`, session cookie; `dashboard` e2e: Sign out everywhere, planted worker | L42                  | Pending |
-| FR-49 | `server` tests: public files, `Host` check, policy; `dashboard` e2e: manifest, service worker, offline page                              | L42                  | Pending |
-| FR-50 | `server` test: busy port refused                                                                                                         | CLI smoke check      | Pending |
-| C-26  | Review of `sw.js`                                                                                                                        | Review               | Pending |
+| ID    | Automated                                                                                                                                                 | Live or manual check | Status  |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | ------- |
+| FR-48 | `server` tests: sign-out, guards, closing pages, `Clear-Site-Data`, session cookie; `dashboard` e2e: Sign out everywhere, planted worker                  | L42                  | Pending |
+| FR-49 | `server` tests: public files, `Host` check, policy; `dashboard` e2e: manifest, service worker, offline page                                               | L42                  | Pending |
+| FR-50 | `server` test: busy port refused                                                                                                                          | CLI smoke check      | Pending |
+| C-26  | Review of `sw.js`                                                                                                                                         | Review               | Pending |
+| FR-52 | `autostart` tests: each system's file, escaping, setup and removal; `handover` tests: the stop request; `cli` e2e: quiet start, `--stop`, refused options | L43                  | Pending |
+| C-28  | `autostart` tests: saved variables, file mode                                                                                                             | Review               | Pending |
 
 ### Live checks
 
 | ID  | Check                   | Expected                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Result      |
 | --- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
 | L42 | The installed app, live | Chrome or Edge on Windows offers to install the dashboard; the app opens in its own window; after the tool restarts, the link it opens in the browser signs the app in; with the tool stopped it shows the offline page; Sign out everywhere signs out the app and a browser tab; an app window left open across a restart reloads when the new link opens; after each sign-in the offline page still works once the dashboard has loaded again (its worker is cleared and registered again) | Not run yet |
+| L43 | A real login, live      | On Windows, after `--install-autostart` and signing out and in, no window or browser tab opens; running the tool opens the dashboard, signed in, and it lists sessions; Open starts a terminal; `--stop` stops it; after `--remove-autostart` and another login, it doesn't start                                                                                                                                                                                                            | Not run yet |
 
 ## Performance
 

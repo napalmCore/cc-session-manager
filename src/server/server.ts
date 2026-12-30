@@ -31,6 +31,8 @@ const LOOPBACK = "127.0.0.1";
 const MAX_ACTION_BODY = 4096;
 const MAX_START_BODY = 32_768;
 export const HANDOVER_LINK_MS = 60_000;
+/** Time for the answer to --stop to be sent, since stopping closes every connection. */
+const STOP_DELAY_MS = 200;
 /** A sign-in link printed because no browser opened works for this long (FR-29, BUG-8). */
 export const PRINTED_LINK_MS = 2 * 60_000;
 /** The header that carries the page key on action requests. */
@@ -47,6 +49,8 @@ const handoverRequestSchema = z
     identities: z.array(identitySchema).min(1).max(4),
   })
   .strict();
+
+const stopRequestSchema = handoverRequestSchema.omit({ identities: true });
 
 const searchRequestSchema = z.object({ query: z.string().max(1000) }).strict();
 const SEARCH_ID = /^[0-9a-f]{32}$/;
@@ -137,6 +141,8 @@ export interface ServerOptions {
   handover?: {
     secret: string;
     onHandover: (identities: Identity[]) => void;
+    /** Stops the dashboard, asked for with --stop, once the answer is sent (FR-52). */
+    onStop?: () => void;
   };
   now?: () => number;
   /** A clock that never goes back, for the printed link's expiry. */
@@ -316,6 +322,55 @@ export async function startServer(
         {
           loginUrl: `http://${expectedHost()}/auth?token=${token}`,
           proof: handoverProof(handover.secret, "server", request.data.nonce),
+        },
+        200,
+      );
+    },
+  );
+
+  // --stop, from the user's own command, with the hand-over's guards and a proof of its own.
+  app.post(
+    "/api/stop",
+    bodyLimit({
+      maxSize: MAX_ACTION_BODY,
+      onError: (c) => c.json({ message: "Request too large" }, 413),
+    }),
+    async (c) => {
+      const handover = options.handover;
+      if (handover?.onStop === undefined) {
+        return c.json({ message: "Not found" }, 404);
+      }
+      if (c.req.header("origin") !== undefined) {
+        return c.json({ message: "Forbidden" }, 403);
+      }
+      const contentType = c.req.header("content-type") ?? "";
+      if (
+        contentType.split(";")[0]?.trim().toLowerCase() !== "application/json"
+      ) {
+        return c.json({ message: "Expected JSON" }, 415);
+      }
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(await c.req.text());
+      } catch {
+        return c.json({ message: "Invalid request" }, 400);
+      }
+      const request = stopRequestSchema.safeParse(parsed);
+      if (
+        !request.success ||
+        usedNonces.has(request.data.nonce) ||
+        !proofMatches(
+          request.data.proof,
+          handoverProof(handover.secret, "stop", request.data.nonce),
+        )
+      ) {
+        return c.json({ message: "Forbidden" }, 403);
+      }
+      usedNonces.add(request.data.nonce);
+      setTimeout(handover.onStop, STOP_DELAY_MS);
+      return c.json(
+        {
+          proof: handoverProof(handover.secret, "stopping", request.data.nonce),
         },
         200,
       );
