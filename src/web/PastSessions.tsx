@@ -1,11 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type FocusEvent,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Input, Label, SearchField } from "react-aria-components";
 import { formatDuration } from "../shared/format.js";
 import {
@@ -28,16 +21,25 @@ import {
   type SearchHitView,
   type SearchStatusView,
 } from "./api.js";
+import {
+  choiceTitle,
+  HistoryFolders,
+  type FolderChoice,
+} from "./HistoryFolders.js";
 import type { ForkTargetView } from "./StartDialog.js";
+import { useKeepFocus } from "./keep-focus.js";
 
 const styles = cssClasses as Record<
   | "actions"
   | "button"
   | "details"
   | "field"
+  | "folderTitle"
   | "fieldHelp"
   | "group"
   | "groupTitle"
+  | "historyLayout"
+  | "historySessions"
   | "input"
   | "list"
   | "name"
@@ -81,38 +83,6 @@ export function pastLabel(
 interface PastActionProps {
   announce: (message: string) => void;
   onFork: (target: ForkTargetView, from: HTMLElement | null) => void;
-}
-
-/**
- * When a refresh takes away the element that has focus, `next` gets it, so the place on the page
- * isn't lost (NFR-8, 0037). It never takes focus from somewhere the user has moved to, and never
- * scrolls, since the user may have.
- */
-function useKeepFocus(next: (row: HTMLElement | null) => HTMLElement | null) {
-  const last = useRef<{ element: Element; row: HTMLElement | null } | null>(
-    null,
-  );
-  useLayoutEffect(() => {
-    const was = last.current;
-    if (was === null || was.element.isConnected) return;
-    last.current = null;
-    const active = document.activeElement;
-    if (active === null || active === document.body) {
-      next(was.row)?.focus({ preventScroll: true });
-    }
-  });
-  return {
-    onFocus: (event: FocusEvent) => {
-      last.current = {
-        element: event.target,
-        row: event.target.closest<HTMLElement>("[data-session-key]"),
-      };
-    },
-    onBlur: (event: FocusEvent) => {
-      // When the window loses focus, as when Resume opens a terminal, the button keeps its own.
-      if (document.activeElement !== event.target) last.current = null;
-    },
-  };
 }
 
 /** Open or Resume, and Fork, for a session found in History or search (FR-35, FR-36, 0035). */
@@ -206,7 +176,10 @@ function PastActions({
       )}
       {!folderUsable && (
         <p className={styles.note}>
-          Its folder is gone or isn&apos;t on a local drive, so it can&apos;t be{" "}
+          {folder === null
+            ? "Its folder isn't known"
+            : "Its folder is gone or isn't on a local drive"}
+          , so it can&apos;t be{" "}
           {offered === "open" ? "forked" : "resumed or forked"} from here.
         </p>
       )}
@@ -237,51 +210,103 @@ function PastActions({
   );
 }
 
-/** Every past session, newest first, 50 to a page (FR-35). */
-export function HistoryView(props: PastActionProps & { now: number }) {
-  const [page, setPage] = useState(0);
+/** What to read: a folder's sessions, or all of them, and which page. */
+interface HistoryTarget {
+  folder: FolderChoice;
+  page: number;
+}
+
+/** Past sessions, newest first, 50 to a page, of all folders or one (FR-35, FR-51). */
+export function HistoryView(
+  props: PastActionProps & {
+    now: number;
+    folder: FolderChoice;
+    onFolder: (folder: FolderChoice) => void;
+  },
+) {
+  const { announce, onFolder } = props;
+  // What was last asked for, and what's shown until its answer comes.
+  const [target, setTarget] = useState<HistoryTarget>({
+    folder: props.folder,
+    page: 0,
+  });
   const [data, setData] = useState<HistoryPageView | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const heading = useRef<HTMLHeadingElement>(null);
-  const turned = useRef(false);
+  const focusHeading = useRef(false);
   // When the whole row goes, such as to another page, the heading gets the focus instead.
   const keepFocus = useKeepFocus(() => heading.current);
   // Only the latest request's reply is shown, so a late refresh can't replace a newer page.
   const latest = useRef(0);
-  const shown = useRef<number | null>(null);
+  const shown = useRef<HistoryTarget | null>(null);
 
-  const load = useCallback(async (at: number) => {
-    latest.current += 1;
-    const ticket = latest.current;
-    const { reply, data: body } = await postAction({
-      action: "history",
-      page: at,
-    });
-    if (ticket !== latest.current) return;
-    const read =
-      reply.outcome === "succeeded" ? readHistoryPage(body.history) : null;
-    setLoading(false);
-    if (read === null) {
-      setError(reply.message);
-      // A page that couldn't be read leaves the shown page and its number as they were.
-      if (shown.current !== null) setPage(shown.current);
-      return;
-    }
-    setError(null);
-    shown.current = read.page;
-    setData(read);
-  }, []);
+  const load = useCallback(
+    async (wanted: HistoryTarget) => {
+      latest.current += 1;
+      const ticket = latest.current;
+      const ask = async ({ folder, page }: HistoryTarget) => {
+        const { reply, data: body } = await postAction({
+          action: "history",
+          page,
+          ...(folder === undefined ? {} : { folder }),
+        });
+        const read =
+          reply.outcome === "succeeded" ? readHistoryPage(body.history) : null;
+        return { reply, read };
+      };
+      let { reply, read } = await ask(wanted);
+      if (ticket !== latest.current) return;
+      // The chosen folder's last session has gone, so all of them are shown instead (FR-51).
+      const gone = wanted.folder !== undefined && read?.total === 0;
+      if (gone) {
+        ({ reply, read } = await ask({ folder: undefined, page: 0 }));
+        if (ticket !== latest.current) return;
+        // The user didn't ask for this, so focus moves only if its element goes (0037).
+        focusHeading.current = false;
+      }
+      setLoading(false);
+      if (read === null) {
+        setError(reply.message);
+        focusHeading.current = false;
+        // A page that couldn't be read leaves what's shown, and what's chosen, as they were.
+        if (shown.current !== null) {
+          setTarget(shown.current);
+          onFolder(shown.current.folder);
+        }
+        return;
+      }
+      const now = { folder: read.folder, page: read.page };
+      shown.current = now;
+      setError(null);
+      setTarget(now);
+      onFolder(now.folder);
+      setData(read);
+      if (gone) {
+        const message =
+          "No sessions are left in that folder. Showing all folders.";
+        setNotice(message);
+        announce(message);
+      }
+    },
+    [announce, onFolder],
+  );
 
+  // Read once on opening; after that, what's asked for is read by `go` and the refresh below.
+  const first = useRef(target);
   useEffect(() => {
-    setLoading(true);
-    void load(page);
-  }, [page, load]);
+    void load(first.current);
+    return () => {
+      // An answer that comes after leaving History changes nothing.
+      latest.current += 1;
+    };
+  }, [load]);
 
-  // A new page replaces the buttons, so focus goes to the heading.
+  // A new page or folder replaces the rows, so focus goes to the heading.
   useEffect(() => {
-    if (turned.current && !loading) {
-      turned.current = false;
+    if (focusHeading.current && !loading) {
+      focusHeading.current = false;
       heading.current?.focus();
     }
   }, [data, loading]);
@@ -290,128 +315,164 @@ export function HistoryView(props: PastActionProps & { now: number }) {
   const counting =
     data?.sessions.some((entry) => entry.usage?.counting === true) ?? false;
   useEffect(() => {
-    if (!counting) return;
+    // Not while something else is being read, since its answer would be dropped.
+    if (!counting || loading) return;
     const timer = window.setTimeout(() => {
-      void load(page);
+      if (shown.current !== null) void load(shown.current);
     }, COUNTING_REFRESH_MS);
     return () => {
       window.clearTimeout(timer);
     };
-  }, [counting, data, page, load]);
+  }, [counting, data, loading, load]);
 
+  const go = (to: HistoryTarget) => {
+    focusHeading.current = true;
+    setNotice(null);
+    setLoading(true);
+    setTarget(to);
+    void load(to);
+  };
   const turn = (to: number) => {
     // Presses while a page loads are ignored, rather than disabling the button, so it keeps focus.
     if (loading) return;
-    turned.current = true;
-    setLoading(true);
-    setPage(to);
+    go({ folder: target.folder, page: to });
   };
+  const choose = (folder: FolderChoice) => {
+    // Kept at once, so it's there even if the user leaves before the answer comes.
+    onFolder(folder);
+    go({ folder, page: 0 });
+  };
+  const oneFolder = data !== null && data.folder !== undefined;
 
   return (
-    <section aria-labelledby="history-title" className={styles.group}>
-      <h2
-        id="history-title"
-        ref={heading}
-        tabIndex={-1}
-        className={styles.groupTitle}
+    <div className={styles.historyLayout}>
+      {data !== null && (
+        <HistoryFolders
+          folders={data.folders}
+          allTotal={data.allTotal}
+          choice={target.folder}
+          now={props.now}
+          onChoose={choose}
+          heading={heading}
+        />
+      )}
+      <section
+        aria-labelledby="history-title"
+        className={`${styles.group} ${styles.historySessions}`}
       >
-        History
-        {data !== null && ` (${String(data.total)})`}
-      </h2>
-      <p className={styles.note}>
-        Every past session in this computer&apos;s Claude Code transcripts,
-        newest first.
-      </p>
-      {loading && data === null && <p role="status">Reading History…</p>}
-      {error !== null && (
-        <p role="alert" className={styles.result} data-outcome="failed">
-          {error}
+        <h2
+          id="history-title"
+          ref={heading}
+          tabIndex={-1}
+          className={`${styles.groupTitle} ${oneFolder ? styles.folderTitle : ""}`}
+        >
+          {oneFolder ? choiceTitle(data.folder) : "History"}
+          {data !== null && ` (${String(data.total)})`}
+        </h2>
+        <p className={styles.note}>
+          {!oneFolder
+            ? "Every past session in this computer's Claude Code transcripts, newest first."
+            : data.folder === null
+              ? "Sessions whose transcript doesn't say which folder they started in, newest first."
+              : `Sessions started in ${data.folder ?? ""}, newest first.`}
         </p>
-      )}
-      {data !== null && data.total === 0 && <p>No past sessions.</p>}
-      {data !== null && data.sessions.length > 0 && (
-        <ul className={styles.list} {...keepFocus}>
-          {data.sessions.map((entry) => {
-            const label = pastLabel(
-              entry.folder,
-              entry.startedAt,
-              entry.sessionId,
-              entry.title,
-            );
-            const items = [
-              entry.folder ?? "Folder unknown",
-              entry.gitBranch ?? "Branch unavailable",
-              entry.model ?? "Model unavailable",
-              entry.startedAt === null
-                ? "Start time unknown"
-                : `Started ${formatTime(entry.startedAt)}`,
-              entry.lastActivityAt === null
-                ? "Last activity unavailable"
-                : `Last active ${formatDuration(props.now - entry.lastActivityAt)} ago`,
-              ...sessionUsageLines(entry.usage),
-            ];
-            return (
-              <li
-                key={entry.sessionId}
-                className={styles.row}
-                data-session-key={entry.sessionId}
-                tabIndex={-1}
-              >
-                <div className={styles.summary}>
-                  <span className={styles.name}>
-                    {entry.title ??
-                      (entry.startedAt === null
-                        ? `Session ${entry.sessionId.slice(0, 8)}`
-                        : `Session started ${formatTime(entry.startedAt)}`)}
-                  </span>
-                </div>
-                <ul className={styles.details}>
-                  {items.map((item) => (
-                    <li key={item}>{item}</li>
-                  ))}
-                </ul>
-                <PastActions
-                  sessionId={entry.sessionId}
-                  label={label}
-                  folder={entry.folder}
-                  inList={entry.inList}
-                  listedAs={entry.listedAs}
-                  openId={entry.openId}
-                  cleared={entry.cleared === true}
-                  folderUsable={entry.folderUsable}
-                  props={props}
-                />
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {data !== null && data.pages > 1 && (
-        <nav aria-label="History pages" className={styles.pager}>
-          <Button
-            className={styles.button}
-            isDisabled={data.page === 0}
-            onPress={() => {
-              turn(page - 1);
-            }}
-          >
-            Newer
-          </Button>
-          <span>
-            Page {data.page + 1} of {data.pages}
-          </span>
-          <Button
-            className={styles.button}
-            isDisabled={data.page >= data.pages - 1}
-            onPress={() => {
-              turn(page + 1);
-            }}
-          >
-            Older
-          </Button>
-        </nav>
-      )}
-    </section>
+        {notice !== null && (
+          <p className={styles.result} data-outcome="succeeded">
+            {notice}
+          </p>
+        )}
+        {loading && data === null && <p role="status">Reading History…</p>}
+        {error !== null && (
+          <p role="alert" className={styles.result} data-outcome="failed">
+            {error}
+          </p>
+        )}
+        {data !== null && data.total === 0 && <p>No past sessions.</p>}
+        {data !== null && data.sessions.length > 0 && (
+          <ul className={styles.list} {...keepFocus}>
+            {data.sessions.map((entry) => {
+              const label = pastLabel(
+                entry.folder,
+                entry.startedAt,
+                entry.sessionId,
+                entry.title,
+              );
+              const items = [
+                // One folder's path is above the list instead (FR-51).
+                ...(oneFolder ? [] : [entry.folder ?? "Folder unknown"]),
+                entry.gitBranch ?? "Branch unavailable",
+                entry.model ?? "Model unavailable",
+                entry.startedAt === null
+                  ? "Start time unknown"
+                  : `Started ${formatTime(entry.startedAt)}`,
+                entry.lastActivityAt === null
+                  ? "Last activity unavailable"
+                  : `Last active ${formatDuration(props.now - entry.lastActivityAt)} ago`,
+                ...sessionUsageLines(entry.usage),
+              ];
+              return (
+                <li
+                  key={entry.sessionId}
+                  className={styles.row}
+                  data-session-key={entry.sessionId}
+                  tabIndex={-1}
+                >
+                  <div className={styles.summary}>
+                    <span className={styles.name}>
+                      {entry.title ??
+                        (entry.startedAt === null
+                          ? `Session ${entry.sessionId.slice(0, 8)}`
+                          : `Session started ${formatTime(entry.startedAt)}`)}
+                    </span>
+                  </div>
+                  <ul className={styles.details}>
+                    {items.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                  <PastActions
+                    sessionId={entry.sessionId}
+                    label={label}
+                    folder={entry.folder}
+                    inList={entry.inList}
+                    listedAs={entry.listedAs}
+                    openId={entry.openId}
+                    cleared={entry.cleared === true}
+                    folderUsable={entry.folderUsable}
+                    props={props}
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {data !== null && data.pages > 1 && (
+          <nav aria-label="History pages" className={styles.pager}>
+            <Button
+              className={styles.button}
+              isDisabled={data.page === 0}
+              onPress={() => {
+                turn(target.page - 1);
+              }}
+            >
+              Newer
+            </Button>
+            <span>
+              Page {data.page + 1} of {data.pages}
+            </span>
+            <Button
+              className={styles.button}
+              isDisabled={data.page >= data.pages - 1}
+              onPress={() => {
+                turn(target.page + 1);
+              }}
+            >
+              Older
+            </Button>
+          </nav>
+        )}
+      </section>
+    </div>
   );
 }
 

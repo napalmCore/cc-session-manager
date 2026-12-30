@@ -52,6 +52,7 @@ import {
 } from "./useSessionActions.js";
 import { createAnnouncer } from "./announcer.js";
 import { type Freshness, useSnapshot } from "./useSnapshot.js";
+import type { FolderChoice } from "./HistoryFolders.js";
 import { HistoryView, SearchView } from "./PastSessions.js";
 import { SignOut } from "./SignOut.js";
 import {
@@ -690,6 +691,8 @@ export function App() {
   const { snapshot, connected, freshness, signedIn } = useSnapshot();
   const [now, setNow] = useState(() => Date.now());
   const [highlighted, setHighlighted] = useState<Set<string>>(() => new Set());
+  // Kept here, in memory only, so History shows the same folder after another view (0038).
+  const [historyFolder, setHistoryFolder] = useState<FolderChoice>();
   const onNotificationClick = useCallback((keys: string[]) => {
     setHighlighted(new Set(keys));
   }, []);
@@ -969,7 +972,13 @@ export function App() {
         </p>
       )}
       {view === "history" && (
-        <HistoryView announce={announce} onFork={onFork} now={now} />
+        <HistoryView
+          announce={announce}
+          onFork={onFork}
+          now={now}
+          folder={historyFolder}
+          onFolder={setHistoryFolder}
+        />
       )}
       {view === "search" && (
         <SearchView announce={announce} onFork={onFork} now={now} />

@@ -99,10 +99,23 @@ export interface HistoryEntryView extends ClearedView {
   folderUsable: boolean;
 }
 
+/** A folder that sessions in History started in (FR-51). */
+export interface HistoryFolderView {
+  path: string | null;
+  count: number;
+  lastActivityAt: number | null;
+  /** False only when it's known that it can't be used. */
+  usable: boolean;
+}
+
 export interface HistoryPageView {
+  /** The chosen folder: undefined for all, null for no known folder. */
+  folder?: string | null;
   page: number;
   pages: number;
   total: number;
+  allTotal: number;
+  folders: HistoryFolderView[];
   sessions: HistoryEntryView[];
 }
 
@@ -138,7 +151,31 @@ export function readHistoryPage(data: unknown): HistoryPageView | null {
       },
     ];
   });
-  return { page, pages, total, sessions };
+  const folders = (Array.isArray(data.folders) ? data.folders : []).flatMap(
+    (folder: unknown): HistoryFolderView[] => {
+      if (!isObject(folder) || typeof folder.count !== "number") return [];
+      if (folder.path !== null && typeof folder.path !== "string") return [];
+      return [
+        {
+          path: folder.path,
+          count: folder.count,
+          lastActivityAt: numberOrNull(folder.lastActivityAt),
+          usable: folder.usable !== false,
+        },
+      ];
+    },
+  );
+  return {
+    ...(data.folder === null || typeof data.folder === "string"
+      ? { folder: data.folder }
+      : {}),
+    page,
+    pages,
+    total,
+    allTotal: numberOrNull(data.allTotal) ?? total,
+    folders,
+    sessions,
+  };
 }
 
 export interface FolderListingView {
