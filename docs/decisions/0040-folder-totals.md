@@ -18,7 +18,7 @@ A fork's transcript starts with a copy of the original's lines, usage included. 
 
 - **When counting starts:** when a folder is chosen; or only when a button is pressed.
 - **All folders:** no totals; a button that starts them; or automatic totals.
-- **Usage copied by a fork:** counted in each session, as the page shows it for each; or counted once for the folder, which needs the ID of every response to be kept and compared between sessions.
+- **Usage copied by a fork:** counted in each session, as the page shows it for each; or counted once for the folder, which needs the IDs of all responses to be compared between sessions.
 
 ## Decision
 
@@ -28,6 +28,6 @@ Usage copied by a fork is counted in each session, so a folder's total is the su
 
 ## Consequences
 
-- Choosing a folder reads all its transcripts, once, for as long as History remembers them. Nothing is stored, so a restart counts again.
+- Choosing a folder reads all its transcripts. History remembers them for 10 minutes after they were last asked for, so coming back later reads them again. Nothing is stored, so a restart counts again.
 - A folder with many forks shows a total that's too high. Counting each response once can be added later if that matters.
 - Deleted transcripts can't be counted, so a total covers only the sessions still on disk.
