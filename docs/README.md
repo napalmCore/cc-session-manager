@@ -65,3 +65,4 @@ SDLC records for cc-session-manager, a tool for managing and monitoring Claude C
 | [0035](decisions/0035-history-actions.md)               | What History and Search offer for listed sessions   | Accepted, amended by 0037                 |
 | [0036](decisions/0036-cleared-conversations.md)         | What History and Search offer after `/clear`        | Accepted                                  |
 | [0037](decisions/0037-unchecked-results.md)             | What results offer when a status isn't known        | Accepted                                  |
+| [0038](decisions/0038-history-by-folder.md)             | Browse History by folder, for 0.8.0                 | Accepted                                  |
