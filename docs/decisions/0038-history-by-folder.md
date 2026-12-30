@@ -20,11 +20,12 @@ The first idea was a new tab with a tree of folders. On the owner's computer, 12
 - **Place:** inside History; or a new Folders tab.
 - **On a wide window:** a side panel; or a dropdown.
 - **On a narrow window:** the folder list above the sessions; or one button that opens it.
+- **After going to another view and back:** the same folder; or All folders.
 - **Clean up:** with browsing; or later, with its own requirements and security review.
 
 ## Decision
 
-The owner chose a flat list inside History. The owner then approved a UI design with a side panel, and one button that opens the list on a narrow window.
+The owner chose a flat list inside History. The owner then approved a UI design with a side panel, and one button that opens the list on a narrow window. In design, the owner chose to keep the same folder after going to another view and back.
 
 The work is split into three slices, the first two planned for 0.8.0:
 

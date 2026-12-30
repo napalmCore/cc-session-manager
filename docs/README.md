@@ -10,6 +10,8 @@ SDLC records for cc-session-manager, a tool for managing and monitoring Claude C
 
 **0.7.0, installable app ([0034](decisions/0034-installable-app.md)): Build.** The dashboard can be installed as a progressive web app, with a fixed port; the sign-in stays per run, after the security review (#119). It can also start at login ([0039](decisions/0039-start-at-login.md), #120).
 
+**0.8.0, browse History by folder ([0038](decisions/0038-history-by-folder.md)): Design.** History gets a list of the folders sessions started in (#134), then totals for a folder (#135).
+
 ## How these docs work
 
 - Living documents describe what is true today. Git keeps their history.
@@ -17,12 +19,12 @@ SDLC records for cc-session-manager, a tool for managing and monitoring Claude C
 
 ## Living documents
 
-| Document                               | Status                                                                    |
-| -------------------------------------- | ------------------------------------------------------------------------- |
-| [`requirements.md`](requirements.md)   | Signed off for iteration 6; 0.6.0 and 0.7.0 added by 0033, 0034, and 0039 |
-| [`design.md`](design.md)               | Signed off for iteration 6; 0.6.0 and 0.7.0 added by 0033, 0034, and 0039 |
-| [`test-plan.md`](test-plan.md)         | Exit criteria met for iterations 2 to 6                                   |
-| [`release-notes.md`](release-notes.md) | 0.6.0, 0.5.0, 0.4.1, 0.4.0, 0.3.0, 0.2.0, and 0.1.0                       |
+| Document                               | Status                                                                         |
+| -------------------------------------- | ------------------------------------------------------------------------------ |
+| [`requirements.md`](requirements.md)   | Signed off for iteration 6; 0.6.0 to 0.8.0 added by 0033, 0034, 0038, and 0039 |
+| [`design.md`](design.md)               | Signed off for iteration 6; 0.6.0 to 0.8.0 added by 0033, 0034, 0038, and 0039 |
+| [`test-plan.md`](test-plan.md)         | Exit criteria met for iterations 2 to 6                                        |
+| [`release-notes.md`](release-notes.md) | 0.6.0, 0.5.0, 0.4.1, 0.4.0, 0.3.0, 0.2.0, and 0.1.0                            |
 
 ## Decision log
 
