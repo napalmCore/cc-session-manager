@@ -2,7 +2,12 @@ import { execFile } from "node:child_process";
 import { realpath } from "node:fs";
 import { stat } from "node:fs/promises";
 import { promisify } from "node:util";
-import { checkPosixFolder, type MountTable } from "./posix-folders.js";
+import type { CheckFolder } from "./folder-checks.js";
+import {
+  checkPosixFolder,
+  readMountTable,
+  type MountTable,
+} from "./posix-folders.js";
 import { hasControl } from "./text-checks.js";
 
 // The native version resolves `subst` drives, junctions, and links; the JavaScript one doesn't.
@@ -158,4 +163,27 @@ export async function checkLocalFolder(
     return { ok: false, message: "That folder doesn't exist." };
   }
   return { ok: true, folder: resolved };
+}
+
+/**
+ * One request's check of whether folders can be used, sharing one reading of the mount table on
+ * macOS and Linux. It answers undefined when the drive or mount table couldn't be read, since
+ * nothing is known about the folder then (0038).
+ */
+export function localFolderChecker(
+  driveType: DriveTypeReader,
+  platform: NodeJS.Platform = process.platform,
+  readTable: () => Promise<MountTable | null> = () => readMountTable(platform),
+): CheckFolder {
+  let table: Promise<MountTable | null> | undefined;
+  return async (folder) => {
+    const checked = await checkLocalFolder(
+      folder,
+      driveType,
+      platform,
+      () => (table ??= readTable()),
+    );
+    if (!checked.ok && checked.unchecked === true) return undefined;
+    return checked.ok;
+  };
 }

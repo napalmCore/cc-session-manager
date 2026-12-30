@@ -307,6 +307,7 @@ export async function readHead(file: string): Promise<{
       if (
         folder === null &&
         typeof fields.cwd === "string" &&
+        fields.cwd !== "" &&
         fields.cwd.length <= 4096
       ) {
         folder = fields.cwd;
@@ -606,17 +607,17 @@ export function createHistory(options: HistoryOptions) {
 
   return {
     /**
-     * One page of History, for all folders or a chosen one, with the list of folders. Transcripts with no timestamp, which have no messages, are left out
-     * and not counted. The page's usage is read within the reader's budget, so it may still be
-     * counting.
+     * One page of History, for all folders or a chosen one, with the list of folders.
+     * Transcripts with no timestamp, which have no messages, are left out and not counted. The
+     * page's usage is read within the reader's budget, so it may still be counting.
      */
-    page(
+    async page(
       page: number,
       listing: SessionView[],
       hidden: SessionView[] = [],
       folder?: FolderChoice,
     ): Promise<HistoryPage> {
-      return inTurn(async () => {
+      const { answer, checks } = await inTurn(async () => {
         const all = await index();
         const folders = foldersOf(all);
         const chosen = inFolder(all, folder);
@@ -632,19 +633,10 @@ export function createHistory(options: HistoryOptions) {
           entryOf(file, listed(file.sessionId)),
         );
         // The page's own folders are checked first, in case time runs out.
-        const usableOf = await usableFolders([
+        const checks = usableFolders([
           ...entries.map((entry) => entry.folder),
           ...folders.map(({ path }) => path),
         ]);
-        for (const entry of entries) {
-          const usable = usableOf(entry.folder);
-          if (usable !== undefined) entry.folderUsable = usable;
-        }
-        for (const listedFolder of folders) {
-          if (listedFolder.path === null) continue;
-          const usable = usableOf(listedFolder.path);
-          if (usable !== undefined) listedFolder.usable = usable;
-        }
 
         // Branch, model, and usage, through the reader's allow-list and budget.
         const views = entries.map(
@@ -672,7 +664,7 @@ export function createHistory(options: HistoryOptions) {
         } catch {
           // Usage stays unknown for this page; the rest still shows.
         }
-        return {
+        const answer: HistoryPage = {
           page: at,
           pages,
           total,
@@ -680,7 +672,20 @@ export function createHistory(options: HistoryOptions) {
           folders,
           sessions: entries,
         };
+        return { answer, checks };
       });
+      // Waited for outside the turn, so a stuck disk doesn't hold up the next request too.
+      const usableOf = await checks;
+      for (const entry of answer.sessions) {
+        const usable = usableOf(entry.folder);
+        if (usable !== undefined) entry.folderUsable = usable;
+      }
+      for (const listedFolder of answer.folders) {
+        if (listedFolder.path === null) continue;
+        const usable = usableOf(listedFolder.path);
+        if (usable !== undefined) listedFolder.usable = usable;
+      }
+      return answer;
     },
 
     /** Every main transcript, newest changed first, for search (FR-36). */
@@ -704,8 +709,8 @@ export function createHistory(options: HistoryOptions) {
     },
 
     /** History's details for some sessions, for search results (FR-36). */
-    describe(sessionIds: string[]): Promise<Map<string, SearchDetails>> {
-      return inTurn(async () => {
+    async describe(sessionIds: string[]): Promise<Map<string, SearchDetails>> {
+      const found = await inTurn(async () => {
         const wanted = new Set(sessionIds.filter(isValidSessionId));
         const found = new Map<string, SearchDetails>();
         for (const file of await listFiles()) {
@@ -718,15 +723,17 @@ export function createHistory(options: HistoryOptions) {
             lastActivityAt: info.lastTimestamp ?? Math.round(file.mtimeMs),
           });
         }
-        const usableOf = await usableFolders(
-          [...found.values()].map(({ folder }) => folder),
-        );
-        for (const details of found.values()) {
-          const usable = usableOf(details.folder);
-          if (usable !== undefined) details.folderUsable = usable;
-        }
         return found;
       });
+      // Outside the turn, as for a page.
+      const usableOf = await usableFolders(
+        [...found.values()].map(({ folder }) => folder),
+      );
+      for (const details of found.values()) {
+        const usable = usableOf(details.folder);
+        if (usable !== undefined) details.folderUsable = usable;
+      }
+      return found;
     },
 
     /** Where one conversation stands beside the sessions listed, for Resume's check (0036). */

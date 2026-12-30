@@ -749,6 +749,51 @@ describe("browsing by folder (FR-51, C-27)", () => {
     const found = await history.describe([id(1)]);
     expect(found.get(id(1))?.folder).toBe("C:\\work\\alpha");
   });
+
+  it("doesn't make other requests wait for a stuck disk in turn", async () => {
+    transcript("a", id(1), [user(T0)]);
+    let started: () => void = () => undefined;
+    const stuck = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const history = make({
+      checker: () => () => {
+        started();
+        return new Promise(() => undefined);
+      },
+      folderChecksMs: 1_000,
+    });
+    let answered = false;
+    const waiting = Promise.all([
+      history.page(0, []),
+      history.describe([id(1)]),
+    ]).then(() => {
+      answered = true;
+    });
+    await stuck;
+    expect((await history.find(id(1)))?.sessionId).toBe(id(1));
+    expect((await history.placeOf(id(1), [])).inList).toBe(false);
+    // Both came back while the page and the details were still waiting for their checks.
+    expect(answered).toBe(false);
+    await waiting;
+  });
+
+  it("reads usage only for the sessions shown, not the whole folder list", async () => {
+    transcript("a", id(1), [user(T0, "C:\\one")]);
+    transcript("a", id(2), [user(T0, "C:\\two")]);
+    const read = vi.fn(noUsage);
+    const page = await make({ read }).page(0, [], [], "C:\\one");
+    expect(page.folders).toHaveLength(2);
+    expect(
+      read.mock.calls.map(([views]) => views.map((view) => view.sessionId)),
+    ).toEqual([[id(1)]]);
+  });
+
+  it("counts an empty folder as unknown", async () => {
+    transcript("a", id(1), [user(T0, "")]);
+    const page = await make().page(0, []);
+    expect(page.folders.map(({ path }) => path)).toEqual([null]);
+  });
 });
 
 describe("session titles in History and search (0033)", () => {
