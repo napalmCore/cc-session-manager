@@ -2,7 +2,7 @@ import { isAtRest } from "../shared/send.js";
 import type { SessionView } from "../shared/protocol.js";
 import type { LeftoverRecord } from "./leftovers-helper.js";
 import type { FolderListing } from "./folder-picker.js";
-import type { HistoryPage, Listed } from "./history.js";
+import type { FolderChoice, HistoryPage, Listed } from "./history.js";
 import type {
   ForkRequest,
   ForkTarget,
@@ -50,6 +50,8 @@ export interface ListFoldersRequest {
 export interface HistoryRequest {
   action: "history";
   page?: number | undefined;
+  /** Only this folder's sessions: null for no known folder, left out for all (FR-51). */
+  folder?: FolderChoice;
 }
 
 /** Every request the action route takes, one shape per action (NFR-14). */
@@ -161,6 +163,7 @@ export interface ActionTrackerOptions {
     page: number,
     listing: SessionView[],
     hidden: SessionView[],
+    folder: FolderChoice,
   ) => Promise<HistoryPage>;
   /** Sends a message to a session that isn't running (FR-37). */
   send?: (request: SendRequest, target: SendTarget) => Promise<ActionResult>;
@@ -583,7 +586,12 @@ export function createActionTracker(options: ActionTrackerOptions) {
       }
       try {
         const { sessions, hidden = [] } = options.listing();
-        const page = await options.history(request.page ?? 0, sessions, hidden);
+        const page = await options.history(
+          request.page ?? 0,
+          sessions,
+          hidden,
+          request.folder,
+        );
         return {
           outcome: "succeeded",
           message: "History read.",

@@ -75,6 +75,8 @@ function historyReply(page = 0, pages = 2): ActionResult {
       page,
       pages,
       total: 52,
+      allTotal: 52,
+      folders: [],
       sessions: [
         {
           sessionId:

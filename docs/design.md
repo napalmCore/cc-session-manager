@@ -1061,7 +1061,7 @@ Decision [0038](decisions/0038-history-by-folder.md), issue #134: FR-51, C-27, a
 | 1    | Server: `folderKey`, the folder list, the `folder` request, folder checks | FR-51, C-27   |
 | 2    | Page: the folder list, the narrow layout, and focus                       | FR-51, NFR-21 |
 
-Each step is one pull request. Step 1 changes nothing on the page.
+Each step is one pull request. Step 1 changes the page only where a folder couldn't be checked: its sessions then offer Resume and Fork. Search's details use the same checks, with the same limits.
 
 ### Testing approach
 

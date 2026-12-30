@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { realpath } from "node:fs";
 import { stat } from "node:fs/promises";
 import { promisify } from "node:util";
-import { checkPosixFolder } from "./posix-folders.js";
+import { checkPosixFolder, type MountTable } from "./posix-folders.js";
 import { hasControl } from "./text-checks.js";
 
 // The native version resolves `subst` drives, junctions, and links; the JavaScript one doesn't.
@@ -77,7 +77,9 @@ export function cachedDriveType(
 }
 
 export type FolderCheck =
-  { ok: true; folder: string } | { ok: false; message: string };
+  | { ok: true; folder: string }
+  /** `unchecked` when the drive or mount table couldn't be read, so nothing is known. */
+  | { ok: false; message: string; unchecked?: true };
 
 const NOT_LOCAL =
   "That folder isn't a local folder. Network shares, mapped network drives, and links to them can't be used.";
@@ -103,10 +105,9 @@ function driveRefusal(
   kind: "local" | "not-local" | "unknown",
 ): FolderCheck | null {
   if (kind === "local") return null;
-  return {
-    ok: false,
-    message: kind === "unknown" ? UNKNOWN_DRIVE : NOT_LOCAL,
-  };
+  return kind === "unknown"
+    ? { ok: false, message: UNKNOWN_DRIVE, unchecked: true }
+    : { ok: false, message: NOT_LOCAL };
 }
 
 /**
@@ -118,9 +119,16 @@ export async function checkLocalFolder(
   folder: string,
   driveType: DriveTypeReader,
   platform: NodeJS.Platform = process.platform,
+  /** Lets several checks share one reading of the mount table, on macOS and Linux. */
+  readTable?: () => Promise<MountTable | null>,
 ): Promise<FolderCheck> {
   // macOS and Linux: the mount table decides, before the folder is touched (FR-44).
-  if (platform !== "win32") return checkPosixFolder(folder, { platform });
+  if (platform !== "win32") {
+    return checkPosixFolder(folder, {
+      platform,
+      ...(readTable === undefined ? {} : { readTable }),
+    });
+  }
   if (folder.length === 0 || folder.length > 1024) {
     return { ok: false, message: "Choose a folder." };
   }

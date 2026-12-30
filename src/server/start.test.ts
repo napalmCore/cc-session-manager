@@ -72,7 +72,8 @@ describe("folder checks (NFR-14, 0025)", () => {
       expect(network).toMatchObject({ ok: false });
       expect(network.ok ? "" : network.message).toMatch(/isn't a local folder/);
       const unread = await checkLocalFolder(root, () => Promise.resolve(null));
-      expect(unread).toMatchObject({ ok: false });
+      expect(unread).toMatchObject({ ok: false, unchecked: true });
+      expect(network).not.toHaveProperty("unchecked");
       // A drive that couldn't be checked, as when PowerShell is slow, isn't called a network one.
       expect(unread.ok ? "" : unread.message).toMatch(/Couldn't check/);
     },

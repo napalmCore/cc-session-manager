@@ -303,7 +303,7 @@ describe("POST /api/actions", () => {
     expect(onAction).toHaveBeenCalledTimes(2);
   });
 
-  it("takes a history request with an optional page, and nothing else", async () => {
+  it("takes a history request with an optional page and folder, and nothing else", async () => {
     const cookie = await login();
     const headers = {
       cookie,
@@ -314,6 +314,9 @@ describe("POST /api/actions", () => {
     for (const body of [
       { action: "history" },
       { action: "history", page: 2 },
+      { action: "history", folder: null },
+      // The longest folder a transcript may name, with each backslash escaped.
+      { action: "history", page: 0, folder: "\\".repeat(4096) },
     ]) {
       expect(
         (await send("POST", "/api/actions", headers, JSON.stringify(body)))
@@ -324,14 +327,16 @@ describe("POST /api/actions", () => {
       { action: "history", page: -1 },
       { action: "history", page: 1.5 },
       { action: "history", page: "1" },
-      { action: "history", folder: "C:/x" },
+      { action: "history", folder: 1 },
+      { action: "history", folder: "x".repeat(4097) },
+      { action: "history", folder: "C:/x", more: true },
     ]) {
       expect(
         (await send("POST", "/api/actions", headers, JSON.stringify(body)))
           .status,
       ).toBe(400);
     }
-    expect(onAction).toHaveBeenCalledTimes(2);
+    expect(onAction).toHaveBeenCalledTimes(4);
   });
 
   it("takes a Fork naming only a session, never a folder, with the larger limit", async () => {

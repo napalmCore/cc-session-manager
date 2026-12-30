@@ -121,7 +121,7 @@ export function parseMacMount(text: string): MountTable | null {
  * How paths are compared: exactly on Linux; on macOS without case or Unicode form, as its usual
  * volumes are, so `/volumes/share` still finds the mount at `/Volumes/share` (C-24).
  */
-function comparable(path: string, platform: NodeJS.Platform): string {
+export function comparable(path: string, platform: NodeJS.Platform): string {
   // Upper then lower case folds more letters than lower case alone, such as ß and ſ.
   return platform === "darwin"
     ? path.normalize("NFD").toUpperCase().toLowerCase()
@@ -321,7 +321,9 @@ export interface PosixFolderOptions {
 }
 
 export type PosixFolderCheck =
-  { ok: true; folder: string } | { ok: false; message: string };
+  | { ok: true; folder: string }
+  /** `unchecked` when the mount table couldn't be read, so nothing is known about the folder. */
+  | { ok: false; message: string; unchecked?: true };
 
 const NOT_LOCAL =
   "That folder isn't on a local disk. Network folders and FUSE or virtual filesystems can't be used.";
@@ -345,6 +347,7 @@ export async function checkPosixFolder(
   if (table === null) {
     return {
       ok: false,
+      unchecked: true,
       message:
         "Couldn't read the list of mounted folders, so the folder can't be used right now. Try again.",
     };

@@ -84,7 +84,11 @@ import {
   PRINTED_LINK_MS,
   startServer,
 } from "./server.js";
-import { checkPosixFolder, posixPlaces } from "./posix-folders.js";
+import {
+  checkPosixFolder,
+  posixPlaces,
+  readMountTable,
+} from "./posix-folders.js";
 import { walkFromHere } from "./process-walk.js";
 import { createFileStore, dataDirectory, secureDataFolder } from "./store.js";
 import type { Snapshot } from "../shared/protocol.js";
@@ -317,7 +321,22 @@ const historyReader = createTranscriptReader();
 const history = createHistory({
   read: (sessions) => historyReader.enrich(sessions),
   // The drive type is checked before the folder is touched, so network folders never are.
-  canUse: async (folder) => (await checkLocalFolder(folder, driveType)).ok,
+  checker: () => {
+    // One reading of the mount table serves a request's checks, on macOS and Linux.
+    let table: ReturnType<typeof readMountTable> | undefined;
+    const readTable = () => (table ??= readMountTable());
+    return async (folder) => {
+      const checked = await checkLocalFolder(
+        folder,
+        driveType,
+        process.platform,
+        readTable,
+      );
+      // Nothing is known if the drive or mount table couldn't be read (0038).
+      if (!checked.ok && checked.unchecked === true) return undefined;
+      return checked.ok;
+    };
+  },
 });
 // Search reads History's list of transcripts, only while a search runs (FR-36, C-16).
 const search = createSearch({
@@ -543,7 +562,8 @@ actionsRef.current = createActionTracker({
         : Promise.resolve(END_WINDOWS_ONLY),
   },
   isProtected: (session) => protection.isProtected(session),
-  history: (page, listing, hidden) => history.page(page, listing, hidden),
+  history: (page, listing, hidden, folder) =>
+    history.page(page, listing, hidden, folder),
   listFolders: createFolderPicker({
     driveType,
     // macOS and Linux have no drives: Browse starts from home, /, and local volumes (FR-44).
