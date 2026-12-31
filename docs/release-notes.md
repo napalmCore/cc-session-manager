@@ -32,6 +32,7 @@ cc-session-manager is an independent tool. It isn't made, endorsed, or supported
 - Starting at login adds one file, for your user only. On macOS and Linux it also holds your `PATH`, `CLAUDE_CONFIG_DIR`, and `XDG_STATE_HOME`, because a login item doesn't get your terminal's variables (C-28).
 - History and Search also read the ID of the conversation a background session left with `/clear`. It's kept in memory only.
 - The server's WebSocket library, `ws`, is updated from 8.22.1 to 8.23.4, which fixes three High advisories that could crash the dashboard or use up its memory (GHSA-37g9-w4hg-h9qr, GHSA-w7p6-25gg-jppr, GHSA-rx28-c24h-x234). Hono, the web server library, is updated from 4.13.18 to 4.13.28, which fixes one High and several lower advisories. From a review of the code, none seems to affect the dashboard.
+- pnpm, which installs the project's packages, is updated from 12.4.1 to 12.30.1, which fixes a critical advisory (GHSA-jg5c-8mvg-5wph). It isn't part of the dashboard, and the README's install was unlikely to be affected.
 - **On a computer shared with other users,** one of them can listen on the dashboard's port while the tool is stopped. A page they serve there could stay in your browser and catch your next sign-in link, which would let them act as you in the dashboard. Start the tool with an unusual `--port` on such a computer; the README says what else to do. This risk is known and accepted (0034).
 
 ### Known limits
