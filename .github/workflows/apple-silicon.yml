@@ -1,0 +1,20 @@
+# Tests `main` on an Apple silicon Mac once a night, and any branch or tag with this file by hand,
+# which is done before each release. It isn't part of `check`, so it never blocks a merge (0041).
+name: Apple silicon
+
+on:
+  schedule:
+    - cron: "23 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apple-silicon:
+    name: Apple silicon
+    uses: ./.github/workflows/test.yml
+    with:
+      os: macos-latest
+      # GitHub can take a while to assign one, so the limit leaves room for the wait.
+      timeout: 45
