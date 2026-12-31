@@ -8,7 +8,7 @@ SDLC records for cc-session-manager, a tool for managing and monitoring Claude C
 
 **0.6.0, session titles ([0033](decisions/0033-session-titles.md)): Release, done.** Sessions are named by the title in their transcript, the one the user set or else Claude Code's generated one, everywhere, held in memory only (#95, #116). Testing closed on 2026-12-01, and 0.6.0 was released the same day. Iteration 7 isn't planned yet.
 
-**0.7.0, installable app ([0034](decisions/0034-installable-app.md)): Build.** The dashboard can be installed as a progressive web app, with a fixed port; the sign-in stays per run, after the security review (#119). It can also start at login ([0039](decisions/0039-start-at-login.md), #120).
+**0.7.0, installable app ([0034](decisions/0034-installable-app.md)): Release.** 0.8.0's requirements are included in these documents, but 0.8.0 isn't in this release. The dashboard can be installed as a progressive web app, with a fixed port; the sign-in stays per run, after the security review (#119). It can also start at login ([0039](decisions/0039-start-at-login.md), #120).
 
 ## How these docs work
 
@@ -22,7 +22,7 @@ SDLC records for cc-session-manager, a tool for managing and monitoring Claude C
 | [`requirements.md`](requirements.md)   | Signed off for iteration 6; 0.6.0 and 0.7.0 added by 0033, 0034, and 0039 |
 | [`design.md`](design.md)               | Signed off for iteration 6; 0.6.0 and 0.7.0 added by 0033, 0034, and 0039 |
 | [`test-plan.md`](test-plan.md)         | Exit criteria met for iterations 2 to 6                                   |
-| [`release-notes.md`](release-notes.md) | 0.6.0, 0.5.0, 0.4.1, 0.4.0, 0.3.0, 0.2.0, and 0.1.0                       |
+| [`release-notes.md`](release-notes.md) | 0.7.0, 0.6.0, 0.5.0, 0.4.1, 0.4.0, 0.3.0, 0.2.0, and 0.1.0                |
 
 ## Decision log
 
