@@ -260,7 +260,7 @@ The NFR-9 review, by an independent agent on `7fc421f`, found no Critical or Hig
 
 ## 0.7.0
 
-- **Status:** in progress: L43 is left. The installable app (#119, decision 0034), and starting at login (#120, decision 0039). It also has #125, #128, #132, #140, #150's fix, and the `ws` and Hono updates (#130, #131). It's built on `release/0.7.0`, from `d72378f`, the last commit before 0.8.0's code. The code tested is `f6e15d9`.
+- **Status:** in progress: L43 is left. The installable app (#119, decision 0034), and starting at login (#120, decision 0039). It also has #125, #128, #132, #140, #150's fix, and the `ws` and Hono updates (#130, #131). It's built on `release/0.7.0`, which goes into `support/0.7`. That branch starts at `d72378f`, the last commit before 0.8.0's code. The code tested is `f6e15d9`.
 - **How:** a runner agent ran L42 with a script, on Windows, with the built command and the owner's real session list, in temporary Chrome and Edge profiles, on other ports, with a data folder of its own. It pressed no session action.
 - **Exit criteria:** every check below done or recorded as not run, no Critical or High bug open, and an independent agent's security review of the sign-in change passed. The first review found a High (a saved sign-in taken by another user holding the port), fixed by keeping the sign-in per run (0034). The second review passed, with M-1, a hostile service worker left by another user holding the port, accepted by the owner and recorded in 0034.
 
