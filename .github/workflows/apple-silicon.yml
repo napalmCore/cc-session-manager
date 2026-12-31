@@ -1,4 +1,4 @@
-# Tests `main` on an Apple silicon Mac once a night, and any branch or tag when started by hand,
+# Tests `main` on an Apple silicon Mac once a night, and any branch or tag with this file by hand,
 # which is done before each release. It isn't part of `check`, so it never blocks a merge (0041).
 name: Apple silicon
 

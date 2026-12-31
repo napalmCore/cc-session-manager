@@ -19,7 +19,7 @@ jobs:
           - os: windows-latest
             timeout: 15
           # An Intel Mac, because GitHub is short of Apple silicon ones: they often start late or
-          # never (0041). apple-silicon.yml tests those. This is GitHub's last Intel label.
+          # never (0041). apple-silicon.yml tests those.
           - os: macos-15-intel
             timeout: 20
           - os: ubuntu-latest
