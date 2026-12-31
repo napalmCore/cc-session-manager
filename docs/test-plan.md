@@ -206,7 +206,7 @@ The NFR-9 review, by an independent agent on `4ca56fe`, found no Critical or Hig
 | FR-45        | `process-walk` and `protect` tests: matching, the walk, the window, a real walk                                             | L37, on Windows        | Passing on CI; the hand-over's list passing live         |
 | FR-46        | `session-actions` tests; `actions` e2e: no End, the note, axe in both themes                                                | L38, on Windows        | Passing                                                  |
 | C-22 to C-24 | Planted `claude`, `node`, and terminals never run; the cleaned PATH; case folding on macOS                                  | Security review        | Passing                                                  |
-| NFR-19       | CI's matrix and the `check` job, required by `main`                                                                         | Settings               | Passing                                                  |
+| NFR-19       | CI's matrix and the `check` job, required by `main`; Apple silicon every night and before each release (0041)               | Settings               | Passing                                                  |
 | NFR-20       | Hostile POSIX characters in names, folders, and quoting; `$` refused in names                                               | L39, security review   | Passing                                                  |
 
 ### Security review

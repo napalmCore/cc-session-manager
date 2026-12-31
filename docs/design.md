@@ -917,7 +917,7 @@ On macOS and Linux, End, Force end, and End leftover programs aren't offered, an
 
 ### CI (NFR-19)
 
-One job per system, on every pull request and push to `main`, with `fail-fast: false` and time limits of 15 minutes on Windows and macOS and 10 on Linux. Linux installs Playwright's browser with its system packages. Many tests build Windows paths today, so step 1 runs them with `path.win32` or only on Windows, and later steps turn on the ones they cover for macOS and Linux. `main` requires all three jobs.
+One job per system, on every pull request and push to `main`, with `fail-fast: false` and time limits of 15 minutes on Windows, 20 on macOS, and 10 on Linux. The steps are in `test.yml`, which each job calls. macOS is an Intel Mac, `macos-15-intel`, because GitHub is short of Apple silicon ones. `apple-silicon.yml` runs the same steps on `macos-latest` every night on `main`, and by hand on the release's code before each release, outside `check` ([0041](decisions/0041-intel-macs-in-ci.md)). Linux installs Playwright's browser with its system packages. Many tests build Windows paths today, so step 1 runs them with `path.win32` or only on Windows, and later steps turn on the ones they cover for macOS and Linux. `main` requires all three jobs.
 
 ### Requirements coverage
 

@@ -11,7 +11,6 @@ permissions:
 jobs:
   test:
     name: test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
     # Each system reports on its own, so one failing doesn't hide the others (NFR-19).
     strategy:
       fail-fast: false
@@ -19,34 +18,16 @@ jobs:
         include:
           - os: windows-latest
             timeout: 15
-          # GitHub can take a while to assign a macOS machine, and that wait counts toward the
-          # job's limit, so it's longer here; the test steps below keep their own limits.
-          - os: macos-latest
-            timeout: 45
+          # An Intel Mac, because GitHub is short of Apple silicon ones: they often start late or
+          # never (0041). apple-silicon.yml tests those. This is GitHub's last Intel label.
+          - os: macos-15-intel
+            timeout: 20
           - os: ubuntu-latest
             timeout: 10
-    timeout-minutes: ${{ matrix.timeout }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # The token isn't left in .git/config while dependencies' scripts run.
-          persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm lint
-      - run: pnpm format:check
-      - run: pnpm test
-        timeout-minutes: 15
-      - run: pnpm build
-      - name: Install Playwright's browser
-        run: pnpm exec playwright install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
-      - run: pnpm exec playwright test
-        timeout-minutes: 15
+    uses: ./.github/workflows/test.yml
+    with:
+      os: ${{ matrix.os }}
+      timeout: ${{ matrix.timeout }}
 
   # The single check `main` requires: it passes only when every system passed (NFR-19).
   check:
