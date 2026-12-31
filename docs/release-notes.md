@@ -57,7 +57,7 @@ The same as 0.6.0: BUG-30 is Medium, and BUG-7, BUG-22, BUG-23's `claude -p` hal
 
 ### Checked live
 
-On Windows, in Chrome and Edge, the app was installed, opened in its own window, and listed real sessions. It showed the offline page with the tool stopped, signed in again after a restart, and signed out together with a browser tab (L42). Starting at a real login hasn't been checked yet (L43). macOS and Linux were tested on CI only, and Safari wasn't tested.
+On Windows, in Chrome and Edge, the app was installed, opened in its own window, and listed real sessions. It showed the offline page with the tool stopped, signed in again after a restart, and signed out together with a browser tab (L42). Starting at login was checked by opening its shortcut the way Windows does: no window opened, the dashboard listed sessions, Open started a terminal, and stopping and removing it worked. A real sign-out and sign-in wasn't tested (L43). macOS and Linux were tested on CI only, and Safari wasn't tested.
 
 ## 0.6.0
 
