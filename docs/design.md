@@ -405,7 +405,7 @@ Each step is a separate pull request, approved by an independent agent before me
 - Taking the record took about 0.85 seconds, almost all in one process query.
 - The experiment's agent used a folder path left trusted by an earlier proof, because `claude --bg` refuses untrusted folders and agents don't accept trust prompts. Force end wasn't re-run live; the expected result is the same as End.
 
-**Prices:** Anthropic's [pricing page](https://platform.claude.com/docs/en/about-claude/pricing), read on 2026-11-09.
+**Prices:** Anthropic's [pricing page](https://platform.claude.com/docs/en/about-claude/pricing), read on 2026-11-09, and again on 2027-01-01 for the models added since.
 
 ### New components
 
@@ -430,16 +430,17 @@ Each step is a separate pull request, approved by an independent agent before me
 
 ### Estimated cost (FR-24, FR-25)
 
-- **Price table:** `src/shared/prices.ts`, dated 2026-11-09, with the source URL. One row per model ID, with input, output, 5-minute cache write, 1-hour cache write, and cache read prices per million tokens, from the pricing page:
+- **Price table:** `src/shared/prices.ts`, dated 2027-01-01, with the source URL. One row per model ID, with input, output, 5-minute cache write, 1-hour cache write, and cache read prices per million tokens, from the pricing page:
 
 | Model                         | Input | 5m write | 1h write | Read | Output |
 | ----------------------------- | ----- | -------- | -------- | ---- | ------ |
+| Fable 5.2, Mythos 5.2         | 8     | 10       | 16       | 0.20 | 40     |
 | Fable 5.1, Mythos 5.1         | 10    | 12.50    | 20       | 0.25 | 50     |
 | Fable 5, Mythos 5             | 10    | 12.50    | 20       | 1    | 50     |
-| Opus 5.5                      | 4     | 5        | 8        | 0.20 | 20     |
+| Opus 5.6, 5.5                 | 4     | 5        | 8        | 0.20 | 20     |
 | Opus 5, 4.8, 4.7, 4.6, 4.5    | 5     | 6.25     | 10       | 0.50 | 25     |
 | Opus 4.1, 4                   | 15    | 18.75    | 30       | 1.50 | 75     |
-| Sonnet 5.5                    | 2     | 2.50     | 4        | 0.10 | 10     |
+| Sonnet 5.6, 5.5               | 2     | 2.50     | 4        | 0.10 | 10     |
 | Sonnet 5                      | 2     | 2.50     | 4        | 0.20 | 10     |
 | Sonnet 4.6, 4.5, 4            | 3     | 3.75     | 6        | 0.30 | 15     |
 | Haiku 5.5, prompts up to 100K | 0.10  | 0.125    | 0.20     | 0.01 | 0.50   |
@@ -447,10 +448,10 @@ Each step is a separate pull request, approved by an independent agent before me
 | Haiku 4.5                     | 1     | 1.25     | 2        | 0.10 | 5      |
 
 - **Matching:** a model ID matches a row exactly, or with a trailing date such as `-20250929`. Anything else is unknown, and its cost is unavailable (FR-24).
-- **Fast mode:** responses with `speed: "fast"` use the fast input and output prices (Opus 5.5: 8 and 40; Opus 5 and 4.8: 10 and 50). Cache prices use that model's own multipliers on the fast input price: 1.25 times for 5-minute writes, 2 times for 1-hour writes, and the model's read multiplier, so an Opus 5.5 fast cache read is $0.40. Fast mode on a model with no fast price makes that group's cost unavailable.
+- **Fast mode:** responses with `speed: "fast"` use the fast input and output prices (Fable and Mythos 5.2: 16 and 80; Opus 5.6 and 5.5: 8 and 40; Opus 5 and 4.8: 10 and 50). Cache prices use that model's own multipliers on the fast input price: 1.25 times for 5-minute writes, 2 times for 1-hour writes, and the model's read multiplier, so an Opus 5.5 fast cache read is $0.40. Fast mode on a model with no fast price makes that group's cost unavailable.
 - **US-only routing:** responses with `inference_geo: "us"` cost 1.1 times as much, for Claude 4.6 and later models only, as the pricing page says.
 - **Web search:** `server_tool_use.web_search_requests` costs $10 per 1,000 searches. Other server tools aren't priced, and the label says the estimate covers tokens and web searches.
-- **Labels:** "Estimated cost at API list prices of 9 November 2026. Not what a Pro or Max plan costs." A session with an unknown model shows its tokens and "Cost unavailable for <model>".
+- **Labels:** "Estimated cost at API list prices of 1 January 2027. Not what a Pro or Max plan costs." A session with an unknown model shows its tokens and "Cost unavailable for <model>".
 - **Totals (FR-25):** a summary bar under the page heading shows the totals of each token type and the estimated cost for the listed sessions. The rules:
   - Tokens are always added up, including for models with no price.
   - The cost total adds up every group with a price. A session with any group whose cost is unavailable counts as left out: "Estimated cost $X, leaving out N sessions".
