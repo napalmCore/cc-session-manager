@@ -4,13 +4,13 @@ SDLC records for cc-session-manager, a tool for managing and monitoring Claude C
 
 ## Current phase
 
-**Iteration 6, Phase 6: Release, done.** 0.1.0 to 0.7.0 are released ([0017](decisions/0017-first-release.md)), and the repository is public. Iteration 6 brought macOS and Linux: monitoring, notifications, usage, History, Search, Stop, Delete, Send, Open, Resume, New session, and Fork, with End, Force end, and leftover programs staying Windows-only for now, tested on CI only until a machine is available ([0030](decisions/0030-iteration-6-plan.md), [0031](decisions/0031-iteration-6-requirements.md), [0032](decisions/0032-iteration-6-design.md)). CI runs on Windows, macOS, and Linux. Testing closed on 2026-11-20, and 0.5.0 was released the same day.
+**Iteration 6, Phase 6: Release, done.** 0.1.0 to 0.8.0 are released ([0017](decisions/0017-first-release.md)), and the repository is public. Iteration 6 brought macOS and Linux: monitoring, notifications, usage, History, Search, Stop, Delete, Send, Open, Resume, New session, and Fork, with End, Force end, and leftover programs staying Windows-only for now, tested on CI only until a machine is available ([0030](decisions/0030-iteration-6-plan.md), [0031](decisions/0031-iteration-6-requirements.md), [0032](decisions/0032-iteration-6-design.md)). CI runs on Windows, macOS, and Linux. Testing closed on 2026-11-20, and 0.5.0 was released the same day.
 
 **0.6.0, session titles ([0033](decisions/0033-session-titles.md)): Release, done.** Sessions are named by the title in their transcript, the one the user set or else Claude Code's generated one, everywhere, held in memory only (#95, #116). Testing closed on 2026-12-01, and 0.6.0 was released the same day. Iteration 7 isn't planned yet.
 
 **0.7.0, installable app ([0034](decisions/0034-installable-app.md)): Release, done.** The dashboard can be installed as a progressive web app, with a fixed port; the sign-in stays per run, after the security review (#119). It can also start at login ([0039](decisions/0039-start-at-login.md), #120). 0.7.0 was released on 2026-12-31 from `support/0.7`, without the 0.8.0 code already on `main` (#152).
 
-**0.8.0, browse History by folder ([0038](decisions/0038-history-by-folder.md)): Build.** History has a list of the folders sessions started in (#134). Totals for a folder ([0040](decisions/0040-folder-totals.md), #135) are built too. Testing is next.
+**0.8.0, browse History by folder ([0038](decisions/0038-history-by-folder.md)): Release, done.** History has a list of the folders sessions started in (#134). Totals for a folder ([0040](decisions/0040-folder-totals.md), #135) came with it. 0.8.0 was released on 2027-01-01 from `main`. Cleaning up a folder's sessions (#136) is next, with its own requirements, design, and security review.
 
 ## How these docs work
 
@@ -24,7 +24,7 @@ SDLC records for cc-session-manager, a tool for managing and monitoring Claude C
 | [`requirements.md`](requirements.md)   | Signed off for iteration 6; 0.6.0 to 0.8.0 added by 0033, 0034, and 0038 to 0041 |
 | [`design.md`](design.md)               | Signed off for iteration 6; 0.6.0 to 0.8.0 added by 0033, 0034, and 0038 to 0041 |
 | [`test-plan.md`](test-plan.md)         | Exit criteria met for iterations 2 to 6                                          |
-| [`release-notes.md`](release-notes.md) | 0.7.0, 0.6.0, 0.5.0, 0.4.1, 0.4.0, 0.3.0, 0.2.0, and 0.1.0                       |
+| [`release-notes.md`](release-notes.md) | 0.8.0, 0.7.0, 0.6.0, 0.5.0, 0.4.1, 0.4.0, 0.3.0, 0.2.0, and 0.1.0                |
 
 ## Decision log
 
