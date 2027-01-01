@@ -1,5 +1,55 @@
 # Release notes
 
+## 0.8.0
+
+The eighth release. History can be browsed by folder, and a folder shows its totals. Get it from the GitHub release: clone the repository at the `v0.8.0` tag, then follow the README. It isn't published to npm.
+
+cc-session-manager is an independent tool. It isn't made, endorsed, or supported by Anthropic.
+
+**Upgrading from 0.7.0:** run `pnpm start --stop`, then `git fetch --tags`, check out `v0.8.0`, and run `pnpm install`, `pnpm build`, and `pnpm start`, with the same `--port` if you use one. The saved list of finished sessions carries over. An installed app keeps working, and so does starting at login if the project folder hasn't moved.
+
+### What's new
+
+- **Browse History by folder:** History lists every folder your sessions started in, the most recently active first, with its number of sessions. Choose one to see only its sessions, or All folders for everything. On a narrow window, the list is behind one button (FR-51, #134).
+- **Folder totals:** the chosen folder shows its number of sessions, when the first one started, its last activity, its tokens, and the estimated cost. It covers every session in the folder, not only those on the page, and says so while it's still counting (FR-53, #135).
+
+### What's changed
+
+- **History recovers from a failed read:** while it was still counting token use, one failed read stopped it refreshing. It now tries again every 5 seconds, and says a folder's total is incomplete until it works (#145).
+- **Sessions that can't be read to the end:** History now says a session is partly counted, instead of counting it forever.
+- **Prices for the newest models:** Opus 5.6, Sonnet 5.6, Fable 5.2, and Mythos 5.2 now have an estimated cost. Before, their sessions were left out of it. The price table is from 1 January 2027, and no other price changed (#158).
+- **Slow or unreadable drives:** History and Search wait at most 3 seconds to check folders. If a folder couldn't be checked, its sessions offer Resume and Fork, and the folder is checked again before anything starts.
+
+### Privacy and security
+
+0.7.0's privacy and security notes still apply, with these changes:
+
+- The page can ask only for a folder that History already lists. The tool never opens or checks a folder because the page named it, and the chosen folder isn't saved, logged, or put in the page address (C-27).
+- Counting a folder reads the token counts of all its sessions, within the same reading limits as before. The results are kept in memory only.
+- `cross-spawn`, used only by the project's development tools, is updated from 7.0.6 to 7.1.2 for security fixes.
+
+### Known limits
+
+The known limits of 0.7.0 still apply. Also:
+
+- A session belongs to the folder it started in, even if it moved to another one later. A folder doesn't include the sessions of the folders below it.
+- A large folder takes a while to count: 50 MB took about 30 seconds. You can use its sessions meanwhile.
+- A forked session's figures include the conversation it was forked from, so a folder with many forks shows a total that's too high.
+- Totals cover only sessions whose transcripts are still on this computer.
+- If a session that isn't on the page has a subagent still working, the folder's total can leave out the subagent's latest use until it reports back.
+- All folders shows no totals.
+- History can keep using memory after you leave it: after counting 4,000 sessions, the tool used 324 MB (#160).
+- On Windows, opening History may contact a network share if one of the listed folders is a local link to it (#159).
+- Reloading the page goes back to All folders.
+
+### Open bugs
+
+The same as 0.7.0, without #145, which is fixed: BUG-30 is Medium, and BUG-7, BUG-22, BUG-23's `claude -p` half, BUG-39, and #141 are Low.
+
+### Checked live
+
+On Windows, in Edge, the folder list matched every transcript on a real computer: 12 folders and 67 sessions, with the first page in about 1 to 2 seconds. Its largest folder, 50 MB, was counted in 31 seconds, and a made-up one of 4,000 sessions in 36 seconds. Both totals equalled the sum of their sessions, and the real one's cost matched a separate calculation from its transcripts (L44, L45). macOS and Linux were tested on CI only, on Intel and Apple silicon Macs.
+
 ## 0.7.0
 
 The seventh release. The dashboard can be installed as an app and can start when you sign in to your computer, and History and Search offer only actions that can work. Get it from the GitHub release: clone the repository at the `v0.7.0` tag, then follow the README. It isn't published to npm.
