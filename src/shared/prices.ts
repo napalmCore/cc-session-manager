@@ -1,7 +1,7 @@
 import type { UsageGroup } from "./protocol.js";
 
 /** The day the prices below were read from the source (FR-24). */
-export const PRICE_TABLE_DATE = "2026-11-09";
+export const PRICE_TABLE_DATE = "2027-01-01";
 export const PRICE_SOURCE =
   "https://platform.claude.com/docs/en/about-claude/pricing";
 
@@ -46,6 +46,10 @@ function row(
   };
 }
 
+const fable52 = row(8, 10, 16, 0.2, 40, {
+  usRouting: true,
+  fast: { input: 16, output: 80 },
+});
 const fable51 = row(10, 12.5, 20, 0.25, 50, { usRouting: true });
 const fable5 = row(10, 12.5, 20, 1, 50, { usRouting: true });
 const opus55 = row(4, 5, 8, 0.2, 20, {
@@ -78,10 +82,13 @@ const haiku45 = row(1, 1.25, 2, 0.1, 5, { usRouting: false });
 /** API list prices from {@link PRICE_SOURCE} on {@link PRICE_TABLE_DATE}. */
 const MODELS = new Map<string, ModelPrices>(
   Object.entries({
+    "claude-fable-5-2": fable52,
+    "claude-mythos-5-2": fable52,
     "claude-fable-5-1": fable51,
     "claude-mythos-5-1": fable51,
     "claude-fable-5": fable5,
     "claude-mythos-5": fable5,
+    "claude-opus-5-6": opus55,
     "claude-opus-5-5": opus55,
     "claude-opus-5": opus5Fast,
     "claude-opus-4-8": opus5Fast,
@@ -91,6 +98,7 @@ const MODELS = new Map<string, ModelPrices>(
     "claude-opus-4-1": opus4,
     "claude-opus-4": opus4,
     "claude-opus-4-0": opus4,
+    "claude-sonnet-5-6": sonnet55,
     "claude-sonnet-5-5": sonnet55,
     "claude-sonnet-5": sonnet5,
     "claude-sonnet-4-6": sonnet46,

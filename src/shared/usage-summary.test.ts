@@ -83,7 +83,7 @@ describe("formatting", () => {
 
   it("names the price table's date and what the estimate isn't", () => {
     expect(priceDateLabel("2026-11-09")).toBe("9 November 2026");
-    expect(ESTIMATE_NOTE).toContain("9 November 2026");
+    expect(ESTIMATE_NOTE).toContain("1 January 2027");
     expect(ESTIMATE_NOTE).toContain("Not what a Pro or Max plan costs");
   });
 });

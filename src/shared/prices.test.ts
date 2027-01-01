@@ -35,12 +35,15 @@ function million(model: string, overrides: Partial<UsageGroup> = {}) {
 }
 
 describe("groupCost", () => {
-  // Columns: input, 5m write, 1h write, read, output, from the pricing page on 2026-11-09.
+  // Columns: input, 5m write, 1h write, read, output, from the pricing page on 2027-01-01.
   it.each([
+    ["claude-fable-5-2", 8, 10, 16, 0.2, 40],
+    ["claude-mythos-5-2", 8, 10, 16, 0.2, 40],
     ["claude-fable-5-1", 10, 12.5, 20, 0.25, 50],
     ["claude-mythos-5-1", 10, 12.5, 20, 0.25, 50],
     ["claude-fable-5", 10, 12.5, 20, 1, 50],
     ["claude-mythos-5", 10, 12.5, 20, 1, 50],
+    ["claude-opus-5-6", 4, 5, 8, 0.2, 20],
     ["claude-opus-5-5", 4, 5, 8, 0.2, 20],
     ["claude-opus-5", 5, 6.25, 10, 0.5, 25],
     ["claude-opus-4-8", 5, 6.25, 10, 0.5, 25],
@@ -49,6 +52,7 @@ describe("groupCost", () => {
     ["claude-opus-4-5", 5, 6.25, 10, 0.5, 25],
     ["claude-opus-4-1", 15, 18.75, 30, 1.5, 75],
     ["claude-opus-4", 15, 18.75, 30, 1.5, 75],
+    ["claude-sonnet-5-6", 2, 2.5, 4, 0.1, 10],
     ["claude-sonnet-5-5", 2, 2.5, 4, 0.1, 10],
     ["claude-sonnet-5", 2, 2.5, 4, 0.2, 10],
     ["claude-sonnet-4-6", 3, 3.75, 6, 0.3, 15],
@@ -106,10 +110,18 @@ describe("groupCost", () => {
 
   describe("fast mode", () => {
     it("uses fast prices, with each model's own cache multipliers", () => {
-      // Opus 5.5: 8 input, 40 output, writes 1.25x and 2x, reads 0.05x the fast input.
-      expect(
-        groupCost(million("claude-opus-5-5", { speed: "fast" })),
-      ).toBeCloseTo(8 + 10 + 16 + 0.4 + 40);
+      // Opus 5.6 and 5.5: 8 input, 40 output, writes 1.25x and 2x, reads 0.05x the fast input.
+      for (const model of ["claude-opus-5-6", "claude-opus-5-5"]) {
+        expect(groupCost(million(model, { speed: "fast" }))).toBeCloseTo(
+          8 + 10 + 16 + 0.4 + 40,
+        );
+      }
+      // Fable and Mythos 5.2: 16 input, 80 output, reads 0.025x.
+      for (const model of ["claude-fable-5-2", "claude-mythos-5-2"]) {
+        expect(groupCost(million(model, { speed: "fast" }))).toBeCloseTo(
+          16 + 20 + 32 + 0.4 + 80,
+        );
+      }
       // Opus 5 and 4.8: 10 input, 50 output, reads 0.1x.
       for (const model of ["claude-opus-5", "claude-opus-4-8"]) {
         expect(groupCost(million(model, { speed: "fast" }))).toBeCloseTo(
