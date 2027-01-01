@@ -3,8 +3,8 @@
 - **Status:** Accepted
 - **Date:** 2027-01-01
 - **Follows:** [0038](0038-history-by-folder.md)
-- **Adds:** FR-54, FR-55, C-29, C-30, and NFR-23 in [requirements.md](../requirements.md)
-- **Amends:** C-1
+- **Adds:** FR-54, FR-55, C-29 to C-31, and NFR-23 in [requirements.md](../requirements.md)
+- **Amends:** C-1, FR-2, and FR-26
 - **Issue:** [#136](https://github.com/napalmCore/cc-session-manager/issues/136)
 
 ## Context
@@ -16,6 +16,7 @@ Claude Code deletes sessions by itself once they're 30 days old, by default. Unt
 - **`claude rm`** removes a background session from the list, and keeps its conversation.
 - **`claude purge <path>`** deletes everything for a folder: its sessions, memory, prompt history, and its entry in `~/.claude.json`, which holds trust and MCP servers. It includes the folders below it (0038).
 - **The Agent SDK's `deleteSession`** deletes one session. In a test with made-up sessions, on 0.3.358, it deleted the transcript and the session's own folder, and kept the project's memory. It left the saved copies of edited files. It deleted a session whose transcript was open, with no warning. It added 106 packages and 45 MB.
+- **Archiving:** Claude Code's session picker can hide a session. Its files stay, and are still deleted at 30 days.
 - **By hand:** [Claude Code's documentation](https://code.claude.com/docs/en/claude-directory) says what its data folder holds, and that you can delete those paths yourself, except `.credentials.json`, `agent-memory/`, `jobs/`, and `daemon/`. It says not to delete `~/.claude.json`, `settings.json`, or `plugins/`.
 
 ## Options considered
@@ -23,18 +24,24 @@ Claude Code deletes sessions by itself once they're 30 days old, by default. Unt
 - **What to offer:** deleting single sessions; archiving them, which hides them and keeps the files; only showing the purge command; or nothing, relying on the 30 days.
 - **What deletes them:** the tool itself, from the documented paths; or the SDK, which leaves more behind and adds many packages.
 - **Picking:** ticking sessions; everything older than a date; or one at a time.
+- **Prompts in the shared history:** keeping them; removing the deleted session's; or asking each time.
+- **Other leftovers:** deleting or keeping the data of usage reports, and the session's folder in the temp folder.
 - **Closing out a project:** showing the purge command; or leaving it out.
 
 ## Decision
 
-The owner chose to tick sessions in a folder and delete them after a confirmation, with the tool deleting the files itself. For closing out a project, the page shows the `claude purge` command to copy, and never runs it.
+The owner chose to tick sessions in a folder and delete them after a confirmation, with the tool deleting the files itself. The usage reports' data and the temp folder's files go too. The prompts stay, and the confirmation says so. For closing out a project, the page shows the `claude purge` command to copy, and never runs it.
 
-This relaxes C-1, which said that the tool doesn't change files under `~/.claude` itself. It may now delete a past session's own files, as FR-54 lists them, and nothing else there.
+This relaxes C-1, which said that the tool doesn't change files under `~/.claude` itself. It may now delete a past session's own files, as C-29 and C-31 list them, and nothing else.
 
 ## Consequences
 
 - Deleting can't be undone. The confirmation says so.
-- The privacy goal is only partly met. Prompts stay in Claude Code's shared `history.jsonl`: Claude Code can write to it at any time, and its documentation gives no way to match a line to a session. Large pastes, files in the temp folder, and forks, which copy the conversation, also stay. The page says what stays.
+- The privacy goal is only partly met. Prompts stay in Claude Code's shared `history.jsonl`. On 2.1.358 nearly every line has its session's ID, which isn't documented, so they could be matched. But Claude Code can write to the file at any time, and rewriting it could lose a prompt from another session. Large pastes, plans, mods, reports already written, and forks, which copy the conversation, also stay. The confirmation says what stays.
 - A Claude Code update can move or add files. Then some of a session's files may stay until Claude Code's own clean-up, if it covers them.
-- The listing may not show every running session, such as one started by another program. So a session that changed in the last 2 minutes is refused too.
+- The temp folder's layout isn't documented in full. On 2.1.358, most sessions have a folder there named by their ID. Some scratch folders have a shorter name that can't be matched to a session, so they stay.
+- Scratch files can be work the user still wants. The confirmation counts them, and a folder that holds a git repository or worktree stays.
+- The listing may not show every running session, such as one started by another program or on another computer that shares the data folder. So a session that changed in the last 2 minutes is refused too, and the confirmation asks the user to close the others.
+- Claude Code can list a background session under its first conversation's ID (0036). So every conversation of a listed one is refused, and when the tool can't tell which conversation a listed session is in, so are the others in that folder.
+- A subagent still running when a session is branched carries on in the branch. Design has to check where its files are, so that deleting the original doesn't take them.
 - It needs a design, which the owner approves before any code, and a security review before release.
