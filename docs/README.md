@@ -10,7 +10,8 @@ SDLC records for cc-session-manager, a tool for managing and monitoring Claude C
 
 **0.7.0, installable app ([0034](decisions/0034-installable-app.md)): Release, done.** The dashboard can be installed as a progressive web app, with a fixed port; the sign-in stays per run, after the security review (#119). It can also start at login ([0039](decisions/0039-start-at-login.md), #120). 0.7.0 was released on 2026-12-31 from `support/0.7`, without the 0.8.0 code already on `main` (#152).
 
-**0.8.0, browse History by folder ([0038](decisions/0038-history-by-folder.md)): Release, done.** History has a list of the folders sessions started in (#134). Totals for a folder ([0040](decisions/0040-folder-totals.md), #135) came with it. 0.8.0 was released on 2027-01-01 from `main`. Cleaning up a folder's sessions (#136) is next, with its own requirements, design, and security review.
+**0.8.0, browse History by folder ([0038](decisions/0038-history-by-folder.md)): Release, done.** History has a list of the folders sessions started in (#134). Totals for a folder ([0040](decisions/0040-folder-totals.md), #135) came with it. 0.8.0 was released on 2027-01-01 from `main`.
+**0.9.0, delete past sessions ([0042](decisions/0042-delete-past-sessions.md)): Requirements, approved by the owner.** Ticked sessions of a folder can be deleted from History, and the page shows the `claude purge` command for closing out a project (#136). Design is next, and the owner approves it before any code.
 
 ## How these docs work
 
@@ -21,7 +22,7 @@ SDLC records for cc-session-manager, a tool for managing and monitoring Claude C
 
 | Document                               | Status                                                                           |
 | -------------------------------------- | -------------------------------------------------------------------------------- |
-| [`requirements.md`](requirements.md)   | Signed off for iteration 6; 0.6.0 to 0.8.0 added by 0033, 0034, and 0038 to 0041 |
+| [`requirements.md`](requirements.md)   | Signed off for iteration 6; 0.6.0 to 0.9.0 added by 0033, 0034, and 0038 to 0042 |
 | [`design.md`](design.md)               | Signed off for iteration 6; 0.6.0 to 0.8.0 added by 0033, 0034, and 0038 to 0041 |
 | [`test-plan.md`](test-plan.md)         | Exit criteria met for iterations 2 to 6                                          |
 | [`release-notes.md`](release-notes.md) | 0.8.0, 0.7.0, 0.6.0, 0.5.0, 0.4.1, 0.4.0, 0.3.0, 0.2.0, and 0.1.0                |
@@ -71,3 +72,4 @@ SDLC records for cc-session-manager, a tool for managing and monitoring Claude C
 | [0039](decisions/0039-start-at-login.md)                | Start the dashboard at login, for 0.7.0                 | Accepted                                  |
 | [0040](decisions/0040-folder-totals.md)                 | Show a folder's totals in History, for 0.8.0            | Accepted                                  |
 | [0041](decisions/0041-intel-macs-in-ci.md)              | Test on Intel Macs in CI, and Apple silicon every night | Accepted                                  |
+| [0042](decisions/0042-delete-past-sessions.md)          | Delete past sessions from History, for 0.9.0            | Accepted                                  |
