@@ -293,15 +293,15 @@ The NFR-9 review, by an independent agent on `7fc421f`, found no Critical or Hig
 
 ### Requirements coverage
 
-| ID     | Automated                                                                                             | Live or manual check                                                        | Status  |
-| ------ | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- | ------- |
-| FR-51  | `history`, `folder-key`, `folder-title`, and `folder-checks` tests; `history-folders` e2e             | L44                                                                         | Passing |
-| C-27   | `history` and `action-route` tests: unlisted, network, and over-long folders                          | L44, security review                                                        | Passing |
-| NFR-21 | `folder-checks` tests; `history-folders` e2e: keyboard, focus, axe in both themes, wide and narrow    | L44                                                                         | Passing |
-| FR-53  | `folder-totals` and `usage-summary` tests; `folder-totals` e2e                                        | L45                                                                         | Passing |
-| NFR-22 | `folder-totals` tests: budget, time limits, kept results; `folder-totals` e2e: announcing, focus, axe | L45                                                                         | Passing |
-| FR-24  | `prices` tests: every model by column, fast mode                                                      | L45, and every price compared with the pricing page by the reviewer of #158 | Passing |
-| NFR-19 | CI on Windows, Linux, and Intel Macs; the nightly Apple silicon run                                   | None                                                                        | Passing |
+| ID     | Automated                                                                                             | Live or manual check                                                                                                                      | Status  |
+| ------ | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| FR-51  | `history`, `folder-key`, `folder-title`, and `folder-checks` tests; `history-folders` e2e             | L44                                                                                                                                       | Passing |
+| C-27   | `history` and `action-route` tests: unlisted, network, and over-long folders                          | L44, security review                                                                                                                      | Passing |
+| NFR-21 | `folder-checks` tests; `history-folders` e2e: keyboard, focus, axe in both themes, wide and narrow    | L44                                                                                                                                       | Passing |
+| FR-53  | `folder-totals` and `usage-summary` tests; `folder-totals` e2e                                        | L45                                                                                                                                       | Passing |
+| NFR-22 | `folder-totals` tests: budget, time limits, kept results; `folder-totals` e2e: announcing, focus, axe | L45                                                                                                                                       | Passing |
+| FR-24  | `prices` tests: every model by column, fast mode                                                      | L45, and every price compared with the pricing page by the reviewer of #158, except Opus 4.8's fast price, which the page no longer lists | Passing |
+| NFR-19 | CI on Windows, Linux, and Intel Macs; the nightly Apple silicon run                                   | None                                                                                                                                      | Passing |
 
 ### Security review
 

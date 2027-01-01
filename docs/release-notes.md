@@ -6,7 +6,7 @@ The eighth release. History can be browsed by folder, and a folder shows its tot
 
 cc-session-manager is an independent tool. It isn't made, endorsed, or supported by Anthropic.
 
-**Upgrading from 0.7.0:** run `pnpm start --stop`, then `git fetch --tags`, check out `v0.8.0`, and run `pnpm install`, `pnpm build`, and `pnpm start`. The saved list of finished sessions carries over. An installed app keeps working, and so does starting at login if the project folder hasn't moved.
+**Upgrading from 0.7.0:** run `pnpm start --stop`, then `git fetch --tags`, check out `v0.8.0`, and run `pnpm install`, `pnpm build`, and `pnpm start`, with the same `--port` if you use one. The saved list of finished sessions carries over. An installed app keeps working, and so does starting at login if the project folder hasn't moved.
 
 ### What's new
 
